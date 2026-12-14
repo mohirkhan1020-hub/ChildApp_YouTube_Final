@@ -339,12 +339,14 @@ public final class YouTubeBackend {
         String bestMuxedUrl = !muxed.isEmpty() ? muxed.get(0).getContent() : null;
         String bestAudioM4aUrl = strictM4aAudio != null ? strictM4aAudio.getContent() : (bestAudio != null ? bestAudio.getContent() : null);
 
+        String descText = info.getDescription() != null ? info.getDescription().content() : "";
+
         return new StreamBundle(
                 info.getName(),
                 channelName,
                 avatar,
                 viewsText,
-                info.getDescription() != null ? info.getDescription().getContent() : "",
+                descText != null ? descText : "",
                 info.getDuration(),
                 options,
                 bestAudio != null ? bestAudio.getContent() : null,

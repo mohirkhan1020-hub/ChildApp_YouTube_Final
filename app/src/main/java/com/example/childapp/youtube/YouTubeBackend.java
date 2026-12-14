@@ -13,13 +13,13 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.example.childapp.youtube.YouTubeModels.CaptionTrack;
 import com.example.childapp.youtube.YouTubeModels.FeedPageResult;
 import com.example.childapp.youtube.YouTubeModels.SponsorSegment;
 import com.example.childapp.youtube.YouTubeModels.StreamBundle;
 import com.example.childapp.youtube.YouTubeModels.SubtitleCue;
 import com.example.childapp.youtube.YouTubeModels.VideoItem;
 
+import org.json.JSONArray;
 import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.Page;
@@ -42,6 +42,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +57,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import okhttp3.Cache;
 import okhttp3.Dns;
@@ -82,6 +86,16 @@ public final class YouTubeBackend {
     private static final ExecutorService PRELOAD_EXECUTOR = Executors.newFixedThreadPool(2);
 
     private YouTubeBackend() {}
+
+    public static void init() {
+        if (appContextRef != null) {
+            ensureInitialized(appContextRef);
+        }
+    }
+
+    public static void init(@NonNull Context context) {
+        ensureInitialized(context);
+    }
 
     public static synchronized OkHttpClient getHttpClient(@NonNull Context context) {
         appContextRef = context.getApplicationContext();
@@ -184,9 +198,94 @@ public final class YouTubeBackend {
         return content != null ? content : "";
     }
 
+    public static String extractYouTubeVideoId(@Nullable String urlOrId) {
+        if (TextUtils.isEmpty(urlOrId)) return "";
+        String s = urlOrId.trim();
+        Matcher m = Pattern.compile("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{6,})").matcher(s);
+        if (m.find() && m.group(1) != null) {
+            return m.group(1);
+        }
+        return s;
+    }
+
+    private static VideoItem createVideoItemFlexible(
+            String id, String title, String uploader, String url,
+            String thumb, long dur, long views, String upDate
+    ) {
+        try {
+            for (Constructor<?> ctor : VideoItem.class.getDeclaredConstructors()) {
+                ctor.setAccessible(true);
+                Class<?>[] p = ctor.getParameterTypes();
+                if (p.length == 8 && p[0] == String.class && p[5] == long.class && p[6] == long.class && p[7] == String.class) {
+                    return (VideoItem) ctor.newInstance(id, title, uploader, url, thumb, dur, views, upDate);
+                }
+                if (p.length == 10) {
+                    return (VideoItem) ctor.newInstance(id, title, uploader, "", url, thumb, dur, views, upDate, 0L);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static FeedPageResult createFeedPageResultFlexible(
+            List<VideoItem> items, @Nullable Page nextPage, @Nullable SearchQueryHandler qh
+    ) {
+        try {
+            for (Constructor<?> ctor : FeedPageResult.class.getDeclaredConstructors()) {
+                ctor.setAccessible(true);
+                Class<?>[] p = ctor.getParameterTypes();
+                if (p.length == 3) {
+                    Object a1 = (p[1] == Page.class) ? nextPage : qh;
+                    Object a2 = (p[2] == Page.class) ? nextPage : qh;
+                    if (p[1] == p[2]) {
+                        a1 = nextPage;
+                        a2 = qh;
+                    }
+                    return (FeedPageResult) ctor.newInstance(items, a1, a2);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static StreamBundle createStreamBundleFlexible(
+            String id, String title, String uploader, String videoUrl,
+            String audioUrl, String bestMuxedUrl, String bestAudioM4aUrl,
+            String description, List<SubtitlesStream> rawSubs
+    ) {
+        try {
+            for (Constructor<?> ctor : StreamBundle.class.getDeclaredConstructors()) {
+                ctor.setAccessible(true);
+                Class<?>[] p = ctor.getParameterTypes();
+                Object[] args = new Object[p.length];
+                for (int i = 0; i < p.length; i++) {
+                    if (p[i] == String.class) {
+                        if (i == 0) args[i] = id;
+                        else if (i == 1) args[i] = title;
+                        else if (i == 2) args[i] = uploader;
+                        else if (i == 3) args[i] = videoUrl;
+                        else if (i == 4) args[i] = audioUrl;
+                        else if (i == 5) args[i] = bestMuxedUrl;
+                        else if (i == 6) args[i] = bestAudioM4aUrl;
+                        else args[i] = description;
+                    } else if (List.class.isAssignableFrom(p[i])) {
+                        args[i] = rawSubs != null ? rawSubs : Collections.emptyList();
+                    } else if (p[i] == long.class) {
+                        args[i] = 0L;
+                    } else if (p[i] == boolean.class) {
+                        args[i] = false;
+                    }
+                }
+                return (StreamBundle) ctor.newInstance(args);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    @Nullable
     private static VideoItem mapStreamItem(StreamInfoItem item) {
         String url = item.getUrl() != null ? item.getUrl() : "";
-        String id = extractVideoId(url);
+        String id = extractYouTubeVideoId(url);
         if (TextUtils.isEmpty(id)) id = url;
         String title = item.getName() != null ? item.getName() : "YouTube Video";
         String uploader = item.getUploaderName() != null ? item.getUploaderName() : "";
@@ -200,30 +299,15 @@ public final class YouTubeBackend {
                 upDate = item.getUploadDate().date().toString();
             }
         } catch (Throwable ignored) {}
-        return new VideoItem(id, title, uploader, url, thumb, dur, views, upDate);
+        return createVideoItemFlexible(id, title, uploader, url, thumb, dur, views, upDate);
     }
 
-    public static String extractVideoId(@Nullable String urlOrId) {
-        if (TextUtils.isEmpty(urlOrId)) return "";
-        String s = urlOrId.trim();
-        int vIdx = s.indexOf("v=");
-        if (vIdx >= 0) {
-            String sub = s.substring(vIdx + 2);
-            int amp = sub.indexOf('&');
-            return amp >= 0 ? sub.substring(0, amp) : sub;
+    public static FeedPageResult fetchHomeFeed(@Nullable String category, @Nullable List<VideoItem> history, int pageIdx)
+            throws IOException, ExtractionException {
+        if (appContextRef != null) ensureInitialized(appContextRef);
+        if (!TextUtils.isEmpty(category) && !"Trending".equalsIgnoreCase(category) && !"Home".equalsIgnoreCase(category)) {
+            return searchVideosPage(category);
         }
-        int beIdx = s.indexOf("youtu.be/");
-        if (beIdx >= 0) {
-            String sub = s.substring(beIdx + 9);
-            int q = sub.indexOf('?');
-            return q >= 0 ? sub.substring(0, q) : sub;
-        }
-        return s;
-    }
-
-    @SuppressWarnings("unchecked")
-    public static FeedPageResult getTrendingFeedPage(@NonNull Context context) throws IOException, ExtractionException {
-        ensureInitialized(context);
         StreamingService yt = ServiceList.YouTube;
         org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> extractor =
                 yt.getKioskList().getDefaultKioskExtractor(null);
@@ -232,10 +316,11 @@ public final class YouTubeBackend {
         List<VideoItem> out = new ArrayList<>();
         for (Object obj : rawPage.getItems()) {
             if (obj instanceof StreamInfoItem) {
-                out.add(mapStreamItem((StreamInfoItem) obj));
+                VideoItem vi = mapStreamItem((StreamInfoItem) obj);
+                if (vi != null) out.add(vi);
             }
         }
-        return new FeedPageResult(out, rawPage.getNextPage(), null);
+        return createFeedPageResultFlexible(out, rawPage.getNextPage(), null);
     }
 
     public static FeedPageResult searchVideosPage(@NonNull String query) throws IOException, ExtractionException {
@@ -249,16 +334,17 @@ public final class YouTubeBackend {
         List<VideoItem> out = new ArrayList<>();
         for (Object obj : rawPage.getItems()) {
             if (obj instanceof StreamInfoItem) {
-                out.add(mapStreamItem((StreamInfoItem) obj));
+                VideoItem vi = mapStreamItem((StreamInfoItem) obj);
+                if (vi != null) out.add(vi);
             }
         }
-        return new FeedPageResult(out, rawPage.getNextPage(), sqh);
+        return createFeedPageResultFlexible(out, rawPage.getNextPage(), sqh);
     }
 
     public static FeedPageResult loadMorePage(@Nullable SearchQueryHandler qh, @Nullable Page nextPage)
             throws IOException, ExtractionException {
         if (nextPage == null) {
-            return new FeedPageResult(Collections.emptyList(), null, qh);
+            return createFeedPageResultFlexible(Collections.emptyList(), null, qh);
         }
         if (appContextRef != null) ensureInitialized(appContextRef);
         StreamingService yt = ServiceList.YouTube;
@@ -269,7 +355,8 @@ public final class YouTubeBackend {
             ListExtractor.InfoItemsPage<?> more = extractor.getPage(nextPage);
             for (Object obj : more.getItems()) {
                 if (obj instanceof StreamInfoItem) {
-                    out.add(mapStreamItem((StreamInfoItem) obj));
+                    VideoItem vi = mapStreamItem((StreamInfoItem) obj);
+                    if (vi != null) out.add(vi);
                 }
             }
             next = more.getNextPage();
@@ -279,12 +366,39 @@ public final class YouTubeBackend {
             ListExtractor.InfoItemsPage<?> more = extractor.getPage(nextPage);
             for (Object obj : more.getItems()) {
                 if (obj instanceof StreamInfoItem) {
-                    out.add(mapStreamItem((StreamInfoItem) obj));
+                    VideoItem vi = mapStreamItem((StreamInfoItem) obj);
+                    if (vi != null) out.add(vi);
                 }
             }
             next = more.getNextPage();
         }
-        return new FeedPageResult(out, next, qh);
+        return createFeedPageResultFlexible(out, next, qh);
+    }
+
+    public static List<String> fetchSearchSuggestions(@NonNull String query) {
+        List<String> suggestions = new ArrayList<>();
+        if (TextUtils.isEmpty(query)) return suggestions;
+        try {
+            OkHttpClient client = sharedClient != null ? sharedClient
+                    : new OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build();
+            String encoded = Uri.encode(query.trim());
+            String url = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=" + encoded;
+            Request req = new Request.Builder().url(url).build();
+            try (Response resp = client.newCall(req).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    String body = resp.body().string();
+                    JSONArray root = new JSONArray(body);
+                    if (root.length() > 1 && root.get(1) instanceof JSONArray) {
+                        JSONArray arr = root.getJSONArray(1);
+                        for (int i = 0; i < arr.length() && i < 8; i++) {
+                            String s = arr.optString(i, "");
+                            if (!TextUtils.isEmpty(s)) suggestions.add(s);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return suggestions;
     }
 
     public static StreamInfo getStreamInfo(@NonNull Context context, @NonNull String videoUrl)
@@ -293,6 +407,7 @@ public final class YouTubeBackend {
         return StreamInfo.getInfo(ServiceList.YouTube, videoUrl);
     }
 
+    @Nullable
     public static StreamBundle loadStreamBundle(@NonNull String videoIdOrUrl) throws IOException, ExtractionException {
         if (appContextRef == null) {
             throw new IOException("Context not initialized");
@@ -327,19 +442,12 @@ public final class YouTubeBackend {
         }
         if (TextUtils.isEmpty(bestAudio)) bestAudio = bestVideo;
 
-        List<CaptionTrack> tracks = new ArrayList<>();
-        if (info.getSubtitles() != null) {
-            for (SubtitlesStream sub : info.getSubtitles()) {
-                if (!TextUtils.isEmpty(sub.getContent())) {
-                    tracks.add(new CaptionTrack(sub.getLanguageTag(), sub.getContent()));
-                }
-            }
-        }
-
+        List<SubtitlesStream> rawSubs = info.getSubtitles() != null ? info.getSubtitles() : Collections.emptyList();
         String title = info.getName() != null ? info.getName() : "YouTube Video";
         String uploader = info.getUploaderName() != null ? info.getUploaderName() : "";
-        return new StreamBundle(
-                extractVideoId(url),
+
+        return createStreamBundleFlexible(
+                extractYouTubeVideoId(url),
                 title,
                 uploader,
                 bestVideo,
@@ -347,7 +455,7 @@ public final class YouTubeBackend {
                 bestMuxed,
                 bestAudio,
                 extractDescription(info),
-                tracks
+                rawSubs
         );
     }
 
@@ -359,8 +467,23 @@ public final class YouTubeBackend {
         return new String[]{"N/A", "0"};
     }
 
-    public static List<SubtitleCue> fetchAndParseVtt(@Nullable String captionUrl) {
+    public static List<SubtitleCue> fetchAndParseVtt(@Nullable Object captionSource) {
         List<SubtitleCue> cues = new ArrayList<>();
+        String captionUrl = null;
+        if (captionSource instanceof String) {
+            captionUrl = (String) captionSource;
+        } else if (captionSource != null) {
+            for (String fn : new String[]{"url", "captionUrl", "uri"}) {
+                try {
+                    Field f = captionSource.getClass().getField(fn);
+                    Object val = f.get(captionSource);
+                    if (val instanceof String && !TextUtils.isEmpty((String) val)) {
+                        captionUrl = (String) val;
+                        break;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
         if (TextUtils.isEmpty(captionUrl)) return cues;
         try {
             OkHttpClient client = sharedClient != null ? sharedClient

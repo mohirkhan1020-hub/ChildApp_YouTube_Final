@@ -3,110 +3,51 @@ package com.example.childapp.activities;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.PictureInPictureParams;
-import android.content.Context;
-import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
-import android.graphics.Color;
-import android.graphics.Typeface;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.*;
 import android.media.AudioManager;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.text.Editable;
-import android.text.InputType;
-import android.text.TextUtils;
-import android.text.TextWatcher;
+import android.os.*;
+import android.text.*;
 import android.util.Rational;
-import android.view.GestureDetector;
-import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.ImageButton;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.Toast;
-
+import android.view.*;
+import android.view.inputmethod.*;
+import android.widget.*;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.NonNull;
-import androidx.annotation.OptIn;
+import androidx.annotation.*;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.content.ContextCompat;
-import androidx.media3.common.C;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.common.Tracks;
+import androidx.media3.common.*;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
-import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.MergingMediaSource;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
-import androidx.media3.ui.AspectRatioFrameLayout;
-import androidx.media3.ui.PlayerView;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
+import androidx.media3.exoplayer.source.*;
+import androidx.media3.ui.*;
+import androidx.recyclerview.widget.*;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
-
 import com.bumptech.glide.Glide;
 import com.example.childapp.R;
 import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.services.FirebaseCommandService;
 import com.example.childapp.services.StrictAdminLockService;
-import com.example.childapp.utils.AppInfoHelper;
-import com.example.childapp.utils.FirebaseHelper;
-import com.example.childapp.utils.ParentalSyncHelper;
-import com.example.childapp.utils.PermissionHelper;
-import com.example.childapp.utils.PrefsHelper;
-import com.example.childapp.workers.ReportUploadWorker;
-import com.example.childapp.workers.TimeLimitWorker;
-import com.example.childapp.youtube.SuggestionAdapter;
-import com.example.childapp.youtube.VideoListAdapter;
-import com.example.childapp.youtube.VpnResilientNetwork;
-import com.example.childapp.youtube.WatchHistoryStore;
-import com.example.childapp.youtube.YouTubeBackend;
-import com.example.childapp.youtube.YouTubeModels.FeedPageResult;
-import com.example.childapp.youtube.YouTubeModels.QualityOption;
-import com.example.childapp.youtube.YouTubeModels.SponsorSegment;
-import com.example.childapp.youtube.YouTubeModels.StreamBundle;
-import com.example.childapp.youtube.YouTubeModels.SubtitleCue;
-import com.example.childapp.youtube.YouTubeModels.SubtitleOption;
-import com.example.childapp.youtube.YouTubeModels.VideoItem;
-import com.example.childapp.youtube.YouTubePlayerHolder;
-
+import com.example.childapp.utils.*;
+import com.example.childapp.workers.*;
+import com.example.childapp.youtube.*;
+import com.example.childapp.youtube.YouTubeModels.*;
 import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler;
-
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.*;
 
 public class DashboardActivity extends AppCompatActivity {
-    private final ExecutorService executor = Executors.newFixedThreadPool(3);
+    private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PrefsHelper prefsHelper;
     private FirebaseHelper firebaseHelper;
@@ -178,6 +119,7 @@ public class DashboardActivity extends AppCompatActivity {
                         String devId = prefsHelper.getDeviceId();
                         prefsHelper.setTodayScreenTimeMin(AppInfoHelper.getTodayTotalUsageMinutes(DashboardActivity.this));
                         firebaseHelper.updateLastSeen(devId);
+                        OfflineQueueManager.flushToAdminIfOnline(DashboardActivity.this);
                         ParentalSyncHelper.syncAllFiveModules(DashboardActivity.this, devId, false);
                     }
                 }
@@ -195,7 +137,7 @@ public class DashboardActivity extends AppCompatActivity {
                     tvSubtitleOverlay.setVisibility(View.GONE);
                 }
             }
-            mainHandler.postDelayed(this, 350L);
+            mainHandler.postDelayed(this, 300L);
         }
     };
 
@@ -505,9 +447,7 @@ public class DashboardActivity extends AppCompatActivity {
 
             @Override
             public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) {
-                    progressPlayerLoading.setVisibility(View.GONE);
-                } else if (state == Player.STATE_ENDED) {
+                if (state == Player.STATE_ENDED) {
                     markActiveVideoFinished();
                     if (autoPlayNext && !isLooping && !relatedVideos.isEmpty()) {
                         VideoItem next = relatedVideos.get(0);
@@ -519,11 +459,7 @@ public class DashboardActivity extends AppCompatActivity {
 
             @Override
             public void onPlayerError(@NonNull PlaybackException err) {
-                if (!isAudioOnlyMode && hasActiveMedia) {
-                    tryFallbackStream(player.getCurrentPosition());
-                } else {
-                    progressPlayerLoading.setVisibility(View.GONE);
-                }
+                if (!isAudioOnlyMode && hasActiveMedia) tryFallbackStream(player.getCurrentPosition());
             }
 
             @Override
@@ -706,7 +642,7 @@ public class DashboardActivity extends AppCompatActivity {
                     swipeHomeFeed.setRefreshing(false);
                     progressHomeFeed.setVisibility(View.GONE);
                     if (homeVideos.isEmpty()) {
-                        tvHomeErrorMsg.setText("ফিড লোড হয়নি: " + YouTubeBackend.friendlyStreamError(e));
+                        tvHomeErrorMsg.setText("ফিড লোড হয়নি: " + e.getLocalizedMessage());
                         layoutHomeError.setVisibility(View.VISIBLE);
                     }
                 });
@@ -756,7 +692,7 @@ public class DashboardActivity extends AppCompatActivity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     progressSearch.setVisibility(View.GONE);
-                    Toast.makeText(this, YouTubeBackend.friendlyStreamError(e), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Search error: " + e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -830,21 +766,11 @@ public class DashboardActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 StreamBundle b = YouTubeBackend.loadStreamBundle(videoId);
+                // Prioritize muxed/480p/720p for fast start without heavy 2-stream merging delay on movies/songs
                 QualityOption def = null;
-                for (QualityOption q : b.qualities) {
-                    if (q.audioUrl == null && !q.isHls && q.height >= 480) {
-                        def = q;
-                        break;
-                    }
-                }
-                if (def == null) {
-                    for (QualityOption q : b.qualities) {
-                        if (q.height == 480 && q.audioUrl != null) {
-                            def = q;
-                            break;
-                        }
-                    }
-                }
+                for (QualityOption q : b.qualities) if (q.audioUrl == null && !q.isHls && q.height >= 480) { def = q; break; }
+                if (def == null) for (QualityOption q : b.qualities) if (q.height == 480 && q.audioUrl != null) { def = q; break; }
+                if (def == null) for (QualityOption q : b.qualities) if (q.height == 720 && q.audioUrl != null) { def = q; break; }
                 if (def == null && !b.qualities.isEmpty()) def = b.qualities.get(0);
                 final QualityOption chosen = def;
 
@@ -856,6 +782,11 @@ public class DashboardActivity extends AppCompatActivity {
                     availableSubtitles = b.subtitles;
                     relatedVideos = b.relatedVideos;
                     relatedAdapter.setVideos(relatedVideos, historyVideos);
+                    if (!relatedVideos.isEmpty()) {
+                        for (int i = 0; i < Math.min(2, relatedVideos.size()); i++) {
+                            YouTubeBackend.preloadStreamAsync(relatedVideos.get(i).id);
+                        }
+                    }
                     bestHdVideoUrl = b.bestHdVideoUrl;
                     bestHdLabel = b.bestHdLabel;
                     bestMuxedUrl = b.bestMuxedUrl;
@@ -888,8 +819,6 @@ public class DashboardActivity extends AppCompatActivity {
                         if (resumePos > 5000L) {
                             Toast.makeText(this, "Resumed from " + YouTubeBackend.formatDuration(resumePos / 1000L), Toast.LENGTH_SHORT).show();
                         }
-                    } else if (!TextUtils.isEmpty(activeAudioOnlyUrl)) {
-                        switchToAudioOnly(resumePos);
                     } else {
                         Toast.makeText(this, "Stream পাওয়া যায়নি", Toast.LENGTH_SHORT).show();
                     }
@@ -899,7 +828,7 @@ public class DashboardActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (videoId.equals(activeVideoId)) {
                         progressPlayerLoading.setVisibility(View.GONE);
-                        Toast.makeText(this, YouTubeBackend.friendlyStreamError(e), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Error: " + e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -936,11 +865,6 @@ public class DashboardActivity extends AppCompatActivity {
                 return;
             }
         }
-        if (!TextUtils.isEmpty(activeAudioOnlyUrl)) {
-            switchToAudioOnly(pos);
-        } else {
-            progressPlayerLoading.setVisibility(View.GONE);
-        }
     }
 
     @OptIn(markerClass = UnstableApi.class)
@@ -973,7 +897,7 @@ public class DashboardActivity extends AppCompatActivity {
             if (cur != null && cid != null && cid.equals(activeVideoId) && clab.equals(currentQualityLabel) && !isAudioOnlyMode && cur.isPlaying() && cur.getVideoSize().width == 0) {
                 tryFallbackStream(cur.getCurrentPosition());
             }
-        }, 2500L);
+        }, 3000L);
     }
 
     @OptIn(markerClass = UnstableApi.class)

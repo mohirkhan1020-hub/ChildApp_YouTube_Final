@@ -11,8 +11,8 @@ android {
         applicationId "com.example.childapp"
         minSdk 24
         targetSdk 34
-        versionCode 8
-        versionName "3.5"
+        versionCode 2
+        versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

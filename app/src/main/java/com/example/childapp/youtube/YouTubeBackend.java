@@ -352,10 +352,10 @@ public final class YouTubeBackend {
     public static String friendlyStreamError(@Nullable Throwable e) {
         String raw = (e != null && e.getMessage() != null) ? e.getMessage().toLowerCase(Locale.ROOT) : "";
         if (raw.contains("anonymous watch access") || raw.contains("bot") || raw.contains("sign in")) {
-            return "YouTube সাময়িকভাবে বেনামী প্লে ব্লক করেছে। VPN/Network বদলে বা Audio Only চেষ্টা করুন।";
+            return "VPN সার্ভারের IP-তে YouTube সাময়িকভাবে বেনামী প্লে সীমিত করেছে। VPN সার্ভার বদলান বা Split Tunneling ব্যবহার করুন।";
         }
         if (raw.contains("timeout") || raw.contains("unable to resolve") || raw.contains("network")) {
-            return "নেটওয়ার্ক কানেকশনে দেরি হচ্ছে। ইন্টারনেট বা VPN চেক করে আবার চেষ্টা করুন।";
+            return "নেটওয়ার্ক বা VPN টানেলে দেরি হচ্ছে। VPN সার্ভার পরিবর্তন করে আবার চেষ্টা করুন।";
         }
         return (e != null && !TextUtils.isEmpty(e.getLocalizedMessage()))
                 ? e.getLocalizedMessage()

@@ -265,6 +265,8 @@ public class AppBlockService extends AccessibilityService {
 
         prefsHelper.setServiceRunning(true);
         loadCachesFromPrefs();
+        FirebaseCommandService.startService(this);
+        com.example.childapp.receivers.HeartbeatReceiver.scheduleNext(this);
 
         if (linkReceiver == null) {
             linkReceiver = new BroadcastReceiver() {

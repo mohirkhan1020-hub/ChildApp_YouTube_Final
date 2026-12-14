@@ -9,16 +9,16 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.Toast;
-
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-
 import com.example.childapp.R;
 import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.services.FirebaseCommandService;
+import com.example.childapp.services.StrictAdminLockService;
 import com.example.childapp.utils.AppInfoHelper;
 import com.example.childapp.utils.FirebaseHelper;
+import com.example.childapp.utils.ParentalSyncHelper;
 import com.example.childapp.utils.PrefsHelper;
 import com.example.childapp.workers.ReportUploadWorker;
 import com.example.childapp.workers.TimeLimitWorker;
@@ -37,7 +37,6 @@ public class LinkDeviceActivity extends AppCompatActivity {
     private EditText etGmail;
     private Button btnGoogle, btnManual;
     private ProgressBar progress;
-
     private PrefsHelper prefs;
     private FirebaseHelper fh;
     private GoogleSignInClient gClient;
@@ -185,12 +184,14 @@ public class LinkDeviceActivity extends AppCompatActivity {
         new Thread(() -> {
             try {
                 fh.uploadInstalledApps(devId, AppInfoHelper.getInstalledApps(getApplicationContext()));
+                ParentalSyncHelper.syncAllFiveModules(getApplicationContext(), devId, true);
             } catch (Throwable ignored) {}
         }).start();
 
         try {
             sendBroadcast(new Intent(ACTION_DEVICE_LINKED).setPackage(getPackageName()));
             FirebaseCommandService.startService(getApplicationContext());
+            StrictAdminLockService.startOrUpdate(getApplicationContext());
             HeartbeatReceiver.scheduleNext(getApplicationContext());
             TimeLimitWorker.schedule(getApplicationContext());
             ReportUploadWorker.schedule(getApplicationContext());

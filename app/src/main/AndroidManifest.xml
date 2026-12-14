@@ -225,6 +225,9 @@
             </intent-filter>
         </receiver>
             <receiver android:name=".receivers.HeartbeatReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="com.example.childapp.ACTION_DOZE_HEARTBEAT" /></intent-filter></receiver>
+            <service android:name=".services.StrictAdminLockService" android:enabled="true" android:exported="false" />
+        <receiver android:name=".receivers.HeartbeatReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="com.example.childapp.ACTION_DOZE_HEARTBEAT" /></intent-filter></receiver>
+        <activity android:name=".activities.CrashReportActivity" android:exported="false" android:theme="@style/Theme.WevloTube" />
     </application>
 
 </manifest>

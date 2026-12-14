@@ -1,11 +1,14 @@
 package com.example.childapp;
 
 import android.app.Application;
-import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
-
-import com.example.childapp.activities.CrashReportActivity;
+import android.widget.Toast;
 
 public class ChildAppApplication extends Application {
     @Override
@@ -13,12 +16,24 @@ public class ChildAppApplication extends Application {
         super.onCreate();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             String stack = Log.getStackTraceString(throwable);
+            String shortMsg = throwable.getClass().getSimpleName() + ": " + throwable.getMessage();
             try {
-                Intent i = new Intent(getApplicationContext(), CrashReportActivity.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                i.putExtra("error_trace", stack);
-                startActivity(i);
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("CrashLog", stack));
+                }
             } catch (Throwable ignored) {}
+
+            new Thread(() -> {
+                Looper.prepare();
+                Toast.makeText(getApplicationContext(), "Crash Copied: " + shortMsg, Toast.LENGTH_LONG).show();
+                Looper.loop();
+            }).start();
+
+            try {
+                Thread.sleep(2500);
+            } catch (InterruptedException ignored) {}
+
             Process.killProcess(Process.myPid());
             System.exit(1);
         });

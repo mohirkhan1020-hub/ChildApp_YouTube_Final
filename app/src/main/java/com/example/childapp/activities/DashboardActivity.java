@@ -181,7 +181,7 @@ public class DashboardActivity extends AppCompatActivity {
         if (intent == null) return;
         String text = Intent.ACTION_SEND.equals(intent.getAction()) ? intent.getStringExtra(Intent.EXTRA_TEXT) : (Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.dataString : null);
         if (TextUtils.isEmpty(text)) return;
-        Matcher m = Pattern.compile("https?://\S+").matcher(text);
+        Matcher m = Pattern.compile("https?://\\S+").matcher(text);
         String id = YouTubeBackend.extractYouTubeVideoId(m.find() ? m.group() : text);
         if (!TextUtils.isEmpty(id)) playYouTubeById(id, "Loading Video...", "", null, null);
     }
@@ -578,8 +578,7 @@ public class DashboardActivity extends AppCompatActivity {
         addChip("🖼️ PiP", false, this::enterPipMode);
         addChip(bgPlayEnabled ? "🎧 BG ON" : "🎧 BG OFF", bgPlayEnabled, () -> { bgPlayEnabled = !bgPlayEnabled; rebuildActionChips(); });
         addChip("⬇️ Download", false, this::showDownloadPicker);
-        addChip("🔗 Share", false, () -> { if (!TextUtils.isEmpty(activeVideoId)) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, activeTitle + "
-https://youtu.be/" + activeVideoId), "Share")); });
+        addChip("🔗 Share", false, () -> { if (!TextUtils.isEmpty(activeVideoId)) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, activeTitle + " - https://youtu.be/" + activeVideoId), "Share")); });
         addChip("🔒 Lock", false, () -> setPlayerTouchLocked(true));
         addChip("🔽 Minimize", false, this::minimizePlayer);
         addChip("✖️ Close", false, this::closePlayer);

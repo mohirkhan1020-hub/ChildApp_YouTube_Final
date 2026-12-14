@@ -23,6 +23,10 @@ public class FirebaseCommandService extends Service {
     private DatabaseReference pingRef;
     private ValueEventListener pingListener;
 
+    public static boolean canStartFromBackground(Context context) {
+        return context != null;
+    }
+
     public static void startService(@NonNull Context context) {
         try {
             Context appCtx = context.getApplicationContext();

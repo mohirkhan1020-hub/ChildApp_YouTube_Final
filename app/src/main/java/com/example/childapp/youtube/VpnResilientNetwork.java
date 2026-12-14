@@ -56,9 +56,9 @@ public final class VpnResilientNetwork {
                             .dns(new VpnResilientDns())
                             .cookieJar(new InMemoryCookieJar())
                             .retryOnConnectionFailure(true)
-                            .connectTimeout(25, TimeUnit.SECONDS)
-                            .readTimeout(35, TimeUnit.SECONDS)
-                            .writeTimeout(35, TimeUnit.SECONDS)
+                            .connectTimeout(12, TimeUnit.SECONDS)
+                            .readTimeout(18, TimeUnit.SECONDS)
+                            .writeTimeout(18, TimeUnit.SECONDS)
                             .addInterceptor(chain -> {
                                 Request orig = chain.request();
                                 Request.Builder b = orig.newBuilder();
@@ -123,8 +123,8 @@ public final class VpnResilientNetwork {
 
         private final Map<String, Entry> cache = new ConcurrentHashMap<>();
         private final OkHttpClient doh = new OkHttpClient.Builder()
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
                 .build();
 
         @NonNull
@@ -138,7 +138,7 @@ public final class VpnResilientNetwork {
                 List<InetAddress> sys = new ArrayList<>(Dns.SYSTEM.lookup(hostname));
                 if (!sys.isEmpty()) {
                     Collections.sort(sys, (a, b) -> Integer.compare(a instanceof Inet4Address ? 0 : 1, b instanceof Inet4Address ? 0 : 1));
-                    cache.put(hostname, new Entry(now + 600_000L, sys));
+                    cache.put(hostname, new Entry(now + 1_800_000L, sys));
                     return sys;
                 }
             } catch (Exception ignored) {}
@@ -161,7 +161,7 @@ public final class VpnResilientNetwork {
                             }
                         }
                         if (!ips.isEmpty()) {
-                            cache.put(hostname, new Entry(now + 600_000L, ips));
+                            cache.put(hostname, new Entry(now + 1_800_000L, ips));
                             return ips;
                         }
                     }

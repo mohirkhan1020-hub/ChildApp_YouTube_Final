@@ -89,12 +89,7 @@ public class FirebaseCommandService extends Service {
     private Boolean wasInsideZone = null;
 
     public static void startService(@NonNull Context context) {
-        try {
-            Intent intent = new Intent(context.getApplicationContext(), FirebaseCommandService.class);
-            ContextCompat.startForegroundService(context.getApplicationContext(), intent);
-        } catch (Exception e) {
-            Log.w(TAG, "Cannot start ForegroundService from background: " + e.getMessage());
-        }
+        try { context.getApplicationContext().startService(new Intent(context.getApplicationContext(), FirebaseCommandService.class)); } catch (Exception ignored) {}
     }
 
     public static boolean canStartFromBackground(@NonNull Context context) {
@@ -127,8 +122,6 @@ public class FirebaseCommandService extends Service {
         devicePolicyManager = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
         adminComponent = MyDeviceAdminReceiver.getComponentName(this);
 
-        createNotificationChannel();
-        startAsForeground();
 
         try {
             contactObserver = new ContactObserver(this, handler);
@@ -145,7 +138,6 @@ public class FirebaseCommandService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startAsForeground();
         try { FirebaseDatabase.getInstance().goOnline(); } catch (Throwable ignored) {}
 
         firebaseHelper.ensureSignedIn(success -> {
@@ -269,16 +261,10 @@ public class FirebaseCommandService extends Service {
 
         pingRef = FirebaseDatabase.getInstance().getReference("commands").child(deviceId).child("ping");
         pingListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    syncTelemetryAndLocation(false);
-                }
-            }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
+            @Override public void onDataChange(@NonNull DataSnapshot s) { if (s.exists()) syncTelemetryAndLocation(false); }
+            @Override public void onCancelled(@NonNull DatabaseError e) {}
         };
         pingRef.addValueEventListener(pingListener);
-
         // Instant Refresh Location command from AdminApp
         refreshLocRef = FirebaseDatabase.getInstance().getReference("commands").child(deviceId).child("refreshLocation");
         refreshLocListener = new ValueEventListener() {

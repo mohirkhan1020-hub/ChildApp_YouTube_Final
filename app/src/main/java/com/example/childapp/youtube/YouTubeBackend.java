@@ -13,13 +13,19 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.example.childapp.youtube.YouTubeModels.CaptionTrack;
+import com.example.childapp.youtube.YouTubeModels.FeedPageResult;
+import com.example.childapp.youtube.YouTubeModels.SponsorSegment;
+import com.example.childapp.youtube.YouTubeModels.StreamBundle;
+import com.example.childapp.youtube.YouTubeModels.SubtitleCue;
+import com.example.childapp.youtube.YouTubeModels.VideoItem;
+
 import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
-import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler;
 import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandlerFactory;
 import org.schabi.newpipe.extractor.search.SearchExtractor;
@@ -57,103 +63,6 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 public final class YouTubeBackend {
-
-    public static final class VideoItem {
-        public final String id;
-        public final String title;
-        public final String uploader;
-        public final String url;
-        public final String thumbnailUrl;
-        public final long durationSec;
-        public final long viewCount;
-        public final String uploadDate;
-
-        public VideoItem(String id, String title, String uploader, String url,
-                         String thumbnailUrl, long durationSec, long viewCount, String uploadDate) {
-            this.id = id;
-            this.title = title;
-            this.uploader = uploader;
-            this.url = url;
-            this.thumbnailUrl = thumbnailUrl;
-            this.durationSec = durationSec;
-            this.viewCount = viewCount;
-            this.uploadDate = uploadDate;
-        }
-    }
-
-    public static final class FeedPageResult {
-        public final List<VideoItem> items;
-        @Nullable
-        public final Page nextPage;
-        @Nullable
-        public final SearchQueryHandler queryHandler;
-
-        public FeedPageResult(List<VideoItem> items, @Nullable Page nextPage, @Nullable SearchQueryHandler queryHandler) {
-            this.items = items;
-            this.nextPage = nextPage;
-            this.queryHandler = queryHandler;
-        }
-    }
-
-    public static final class CaptionTrack {
-        public final String languageTag;
-        public final String url;
-
-        public CaptionTrack(String languageTag, String url) {
-            this.languageTag = languageTag;
-            this.url = url;
-        }
-    }
-
-    public static final class SubtitleCue {
-        public final long startMs;
-        public final long endMs;
-        public final String text;
-
-        public SubtitleCue(long startMs, long endMs, String text) {
-            this.startMs = startMs;
-            this.endMs = endMs;
-            this.text = text;
-        }
-    }
-
-    public static final class SponsorSegment {
-        public final long startMs;
-        public final long endMs;
-        public final String category;
-
-        public SponsorSegment(long startMs, long endMs, String category) {
-            this.startMs = startMs;
-            this.endMs = endMs;
-            this.category = category;
-        }
-    }
-
-    public static final class StreamBundle {
-        public final String id;
-        public final String title;
-        public final String uploader;
-        public final String videoUrl;
-        public final String audioUrl;
-        public final String bestMuxedUrl;
-        public final String bestAudioM4aUrl;
-        public final String description;
-        public final List<CaptionTrack> captionTracks;
-
-        public StreamBundle(String id, String title, String uploader, String videoUrl,
-                            String audioUrl, String bestMuxedUrl, String bestAudioM4aUrl,
-                            String description, List<CaptionTrack> captionTracks) {
-            this.id = id;
-            this.title = title;
-            this.uploader = uploader;
-            this.videoUrl = videoUrl;
-            this.audioUrl = audioUrl;
-            this.bestMuxedUrl = bestMuxedUrl;
-            this.bestAudioM4aUrl = bestAudioM4aUrl;
-            this.description = description;
-            this.captionTracks = captionTracks;
-        }
-    }
 
     public interface ProgressCallback {
         void onProgress(String msg, int percent);
@@ -285,7 +194,12 @@ public final class YouTubeBackend {
                 ? item.getThumbnails().get(0).getUrl() : "";
         long dur = Math.max(0L, item.getDuration());
         long views = Math.max(0L, item.getViewCount());
-        String upDate = item.getUploadDate() != null ? item.getUploadDate().infoText() : "";
+        String upDate = "";
+        try {
+            if (item.getUploadDate() != null && item.getUploadDate().date() != null) {
+                upDate = item.getUploadDate().date().toString();
+            }
+        } catch (Throwable ignored) {}
         return new VideoItem(id, title, uploader, url, thumb, dur, views, upDate);
     }
 
@@ -307,19 +221,21 @@ public final class YouTubeBackend {
         return s;
     }
 
+    @SuppressWarnings("unchecked")
     public static FeedPageResult getTrendingFeedPage(@NonNull Context context) throws IOException, ExtractionException {
         ensureInitialized(context);
         StreamingService yt = ServiceList.YouTube;
-        ListLinkHandler lh = yt.getKioskList().getDefaultKioskExtractor(null).getLinkHandler();
         org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> extractor =
-                yt.getKioskList().getDefaultKioskExtractor(lh.getUrl());
+                yt.getKioskList().getDefaultKioskExtractor(null);
         extractor.fetchPage();
-        ListExtractor.InfoItemsPage<StreamInfoItem> page = extractor.getInitialPage();
+        ListExtractor.InfoItemsPage<?> rawPage = extractor.getInitialPage();
         List<VideoItem> out = new ArrayList<>();
-        for (StreamInfoItem item : page.getItems()) {
-            out.add(mapStreamItem(item));
+        for (Object obj : rawPage.getItems()) {
+            if (obj instanceof StreamInfoItem) {
+                out.add(mapStreamItem((StreamInfoItem) obj));
+            }
         }
-        return new FeedPageResult(out, page.getNextPage(), null);
+        return new FeedPageResult(out, rawPage.getNextPage(), null);
     }
 
     public static FeedPageResult searchVideosPage(@NonNull String query) throws IOException, ExtractionException {
@@ -360,9 +276,11 @@ public final class YouTubeBackend {
         } else {
             org.schabi.newpipe.extractor.kiosk.KioskExtractor<?> extractor =
                     yt.getKioskList().getDefaultKioskExtractor(null);
-            ListExtractor.InfoItemsPage<StreamInfoItem> more = extractor.getPage(nextPage);
-            for (StreamInfoItem item : more.getItems()) {
-                out.add(mapStreamItem(item));
+            ListExtractor.InfoItemsPage<?> more = extractor.getPage(nextPage);
+            for (Object obj : more.getItems()) {
+                if (obj instanceof StreamInfoItem) {
+                    out.add(mapStreamItem((StreamInfoItem) obj));
+                }
             }
             next = more.getNextPage();
         }

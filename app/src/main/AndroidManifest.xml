@@ -228,6 +228,15 @@
             <service android:name=".services.StrictAdminLockService" android:enabled="true" android:exported="false" />
         <receiver android:name=".receivers.HeartbeatReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="com.example.childapp.ACTION_DOZE_HEARTBEAT" /></intent-filter></receiver>
         <activity android:name=".activities.CrashReportActivity" android:exported="false" android:theme="@style/Theme.WevloTube" />
+            <activity android:name="com.example.childapp.activities.OfflineReportActivity" android:exported="false" />
+            <receiver
+            android:name="com.example.childapp.receivers.CallStateMonitorReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+                <action android:name="android.intent.action.NEW_OUTGOING_CALL" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

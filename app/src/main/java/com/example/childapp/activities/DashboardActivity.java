@@ -17,6 +17,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.*;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 import androidx.core.content.ContextCompat;
@@ -38,8 +39,6 @@ import com.example.childapp.utils.*;
 import com.example.childapp.workers.*;
 import com.example.childapp.youtube.*;
 import com.example.childapp.youtube.YouTubeModels.*;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textfield.TextInputEditText;
 import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler;
 import java.util.*;
@@ -62,7 +61,7 @@ public class DashboardActivity extends AppCompatActivity {
     private SwipeRefreshLayout swipeHomeFeed;
     private RecyclerView rvHomeVideos, rvSearchVideos, rvSearchSuggestions, rvHistoryVideos, rvRelatedVideos;
     private ProgressBar progressHomeFeed, progressSearch, progressPlayerLoading, pbDownload, pbMiniProgress;
-    private TextInputEditText etSearchInput;
+    private EditText etSearchInput;
     private PlayerView playerView; private CardView cardMiniPlayer;
 
     private VideoListAdapter homeAdapter, searchAdapter, historyAdapter, relatedAdapter;
@@ -338,7 +337,7 @@ public class DashboardActivity extends AppCompatActivity {
         logo.setOnClickListener(v -> { if (isPlayerVisible) minimizePlayer(); switchTab(0); });
         logo.setOnLongClickListener(v -> { promptParentPin(); return true; });
 
-        tvYtProfileAvatar.setOnClickListener(v -> new MaterialAlertDialogBuilder(this).setTitle(prefsHelper.getChildName()).setMessage("Signed in as: " + prefsHelper.getChildEmail()).setPositiveButton("OK", null).show());
+        tvYtProfileAvatar.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(prefsHelper.getChildName()).setMessage("Signed in as: " + prefsHelper.getChildEmail()).setPositiveButton("OK", null).show());
         tvYtProfileAvatar.setOnLongClickListener(v -> { promptParentPin(); return true; });
 
         btnTopRefresh.setOnClickListener(v -> { homeRefreshCount++; loadHomeFeed(selectedCategory, true); });
@@ -598,7 +597,7 @@ public class DashboardActivity extends AppCompatActivity {
         List<String> labs = new ArrayList<>(); boolean hasA = !TextUtils.isEmpty(activeAudioOnlyUrl);
         if (hasA) labs.add("Audio Only (Data Saver)"); for (QualityOption q : availableQualities) labs.add(q.label);
         if (labs.isEmpty()) return;
-        new MaterialAlertDialogBuilder(this).setTitle("Stream Quality").setItems(labs.toArray(new String[0]), (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Stream Quality").setItems(labs.toArray(new String[0]), (d, w) -> {
             ExoPlayer p = YouTubePlayerHolder.getPlayer(); long pos = p != null ? p.getCurrentPosition() : 0L;
             if (hasA && w == 0) switchToAudioOnly(pos);
             else { int idx = hasA ? w - 1 : w; if (idx >= 0 && idx < availableQualities.size()) startOptionInPlayer(availableQualities.get(idx), pos); }
@@ -607,14 +606,14 @@ public class DashboardActivity extends AppCompatActivity {
 
     private void showSpeedPicker() {
         final float[] sp = {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
-        new MaterialAlertDialogBuilder(this).setTitle("Playback Speed").setItems(new String[]{"0.25x", "0.5x", "0.75x", "1.0x (Normal)", "1.25x", "1.5x", "1.75x", "2.0x"}, (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Playback Speed").setItems(new String[]{"0.25x", "0.5x", "0.75x", "1.0x (Normal)", "1.25x", "1.5x", "1.75x", "2.0x"}, (d, w) -> {
             currentSpeed = sp[w]; ExoPlayer p = YouTubePlayerHolder.getPlayer(); if (p != null) p.setPlaybackSpeed(currentSpeed); rebuildActionChips();
         }).show();
     }
 
     private void showSubtitlePicker() {
         List<String> labs = new ArrayList<>(); labs.add("Off"); for (SubtitleOption s : availableSubtitles) labs.add(s.label);
-        new MaterialAlertDialogBuilder(this).setTitle("Subtitles (CC)").setItems(labs.toArray(new String[0]), (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Subtitles (CC)").setItems(labs.toArray(new String[0]), (d, w) -> {
             if (w == 0) { currentSubtitleLabel = "Off"; activeCues = new ArrayList<>(); tvSubtitleOverlay.setVisibility(View.GONE); rebuildActionChips(); }
             else { SubtitleOption s = availableSubtitles.get(w - 1); currentSubtitleLabel = s.label; rebuildActionChips(); executor.execute(() -> { List<SubtitleCue> c = YouTubeBackend.fetchAndParseVtt(s.url); runOnUiThread(() -> activeCues = c); }); }
         }).show();
@@ -622,7 +621,7 @@ public class DashboardActivity extends AppCompatActivity {
 
     private void showSleepTimerPicker() {
         final Integer[] m = {null, 15, 30, 45, 60};
-        new MaterialAlertDialogBuilder(this).setTitle("Sleep Timer").setItems(new String[]{"Off", "15 Minutes", "30 Minutes", "45 Minutes", "60 Minutes"}, (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Sleep Timer").setItems(new String[]{"Off", "15 Minutes", "30 Minutes", "45 Minutes", "60 Minutes"}, (d, w) -> {
             mainHandler.removeCallbacks(sleepTimerRunnable);
             if (m[w] == null) { sleepRemainingSec = null; Toast.makeText(this, "Sleep Timer Off", Toast.LENGTH_SHORT).show(); }
             else { sleepRemainingSec = m[w] * 60; mainHandler.postDelayed(sleepTimerRunnable, 1000L); Toast.makeText(this, "Sleep Timer: " + m[w] + "m", Toast.LENGTH_SHORT).show(); }
@@ -636,7 +635,7 @@ public class DashboardActivity extends AppCompatActivity {
         if (bestMuxedUrl != null) { labs.add("Standard Video (Muxed MP4)"); types.add(2); }
         if (bestAudioM4aUrl != null) { labs.add("Audio Only (M4A)"); types.add(3); }
         if (labs.isEmpty()) { Toast.makeText(this, "No downloadable streams", Toast.LENGTH_SHORT).show(); return; }
-        new MaterialAlertDialogBuilder(this).setTitle("Download Offline").setItems(labs.toArray(new String[0]), (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Download Offline").setItems(labs.toArray(new String[0]), (d, w) -> {
             int t = types.get(w);
             if (t == 1) {
                 layoutDownloadProgress.setVisibility(View.VISIBLE);
@@ -693,7 +692,7 @@ public class DashboardActivity extends AppCompatActivity {
 
     private void promptParentPin() {
         EditText in = new EditText(this); in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD); in.setHint("Parent PIN");
-        new MaterialAlertDialogBuilder(this).setTitle("Admin Settings").setView(in).setPositiveButton("Open", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Admin Settings").setView(in).setPositiveButton("Open", (d, w) -> {
             if (in.getText().toString().trim().equals(prefsHelper.getParentPin())) startActivity(new Intent(this, PermissionsActivity.class));
             else Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show();
         }).setNegativeButton("Cancel", null).show();

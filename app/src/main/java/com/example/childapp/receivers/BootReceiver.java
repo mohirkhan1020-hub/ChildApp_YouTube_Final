@@ -8,7 +8,6 @@ import android.os.Looper;
 
 import androidx.core.os.UserManagerCompat;
 
-import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.services.FirebaseCommandService;
 import com.example.childapp.utils.FirebaseHelper;
 import com.example.childapp.utils.PrefsHelper;
@@ -34,7 +33,7 @@ public class BootReceiver extends BroadcastReceiver {
                 TimeLimitWorker.schedule(context);
                 ReportUploadWorker.schedule(context);
                 FirebaseCommandService.startService(context);
-                HeartbeatReceiver.scheduleNext(context);
+                com.example.childapp.receivers.HeartbeatReceiver.scheduleNext(context);
 
                 if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
                     final PendingResult pendingResult = goAsync();

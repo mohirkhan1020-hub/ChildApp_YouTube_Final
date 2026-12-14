@@ -88,20 +88,10 @@ public class PrefsHelper {
         }
     }
     public boolean isDeviceLinked() { return !TextUtils.isEmpty(getDeviceId()); }
-
     public String getChildEmail() { return prefs.getString(KEY_CHILD_EMAIL, ""); }
-    public void setChildEmail(String email) {
-        if (!TextUtils.isEmpty(email)) {
-            prefs.edit().putString(KEY_CHILD_EMAIL, email).commit();
-        }
-    }
-
+    public void setChildEmail(String e) { if (!TextUtils.isEmpty(e)) prefs.edit().putString(KEY_CHILD_EMAIL, e).commit(); }
     public String getChildName() { return prefs.getString(KEY_CHILD_NAME, "User"); }
-    public void setChildName(String name) {
-        if (!TextUtils.isEmpty(name)) {
-            prefs.edit().putString(KEY_CHILD_NAME, name).commit();
-        }
-    }
+    public void setChildName(String n) { if (!TextUtils.isEmpty(n)) prefs.edit().putString(KEY_CHILD_NAME, n).commit(); }
 
     @NonNull
     public Set<String> getBlockedApps() {

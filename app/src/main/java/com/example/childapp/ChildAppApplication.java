@@ -5,11 +5,13 @@ import android.content.Intent;
 import android.os.Process;
 import android.util.Log;
 import com.example.childapp.activities.CrashReportActivity;
+import com.example.childapp.services.StrictAdminLockService;
 
 public class ChildAppApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        StrictAdminLockService.startOrUpdate(this);
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             String stack = Log.getStackTraceString(throwable);
             try {

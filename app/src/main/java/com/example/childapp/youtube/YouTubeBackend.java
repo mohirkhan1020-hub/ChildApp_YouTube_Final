@@ -169,7 +169,7 @@ public final class YouTubeBackend {
     @Nullable public static String formatUploadDate(@Nullable String raw) {
         if (TextUtils.isEmpty(raw)) return null; String tr = raw.trim();
         try {
-            LocalDate d = tr.contains("T") ? OffsetDateTime.parse(tr).toLocalDate() : (tr.matches("\d{4}-\d{2}-\d{2}") ? LocalDate.parse(tr) : null);
+            LocalDate d = tr.contains("T") ? OffsetDateTime.parse(tr).toLocalDate() : (tr.matches("\\d{4}-\\d{2}-\\d{2}") ? LocalDate.parse(tr) : null);
             if (d == null) return tr;
             long days = Math.max(0L, ChronoUnit.DAYS.between(d, LocalDate.now()));
             if (days == 0) return "Today"; if (days == 1) return "1 day ago"; if (days < 7) return days + " days ago";
@@ -214,15 +214,13 @@ public final class YouTubeBackend {
 
 ")) {
                     List<String> lines = new ArrayList<>();
-                    for (String ln : block.split("
-")) if (!ln.trim().isEmpty()) lines.add(ln);
+                    for (String ln : block.split("\\n")) if (!ln.trim().isEmpty()) lines.add(ln);
                     int idx = -1; for (int i = 0; i < lines.size(); i++) if (lines.get(i).contains("-->")) { idx = i; break; }
                     if (idx == -1) continue;
                     String[] p = lines.get(idx).split("-->"); if (p.length < 2) continue;
                     long s = parseVttTime(p[0].trim()), e = parseVttTime(p[1].trim().split(" ")[0]);
                     StringBuilder sb = new StringBuilder();
-                    for (int i = idx + 1; i < lines.size(); i++) { if (sb.length() > 0) sb.append("
-"); sb.append(lines.get(i).replaceAll("<[^>]*>", "").trim()); }
+                    for (int i = idx + 1; i < lines.size(); i++) { if (sb.length() > 0) sb.append(" "); sb.append(lines.get(i).replaceAll("<[^>]*>", "").trim()); }
                     if (e > s && sb.length() > 0) cues.add(new SubtitleCue(s, e, sb.toString()));
                 }
                 return cues;
@@ -319,7 +317,7 @@ public final class YouTubeBackend {
         return fn;
     }
 
-    private static int parseHeight(String r) { if (TextUtils.isEmpty(r)) return 0; Matcher m = Pattern.compile("(\d+)").matcher(r); return m.find() ? Integer.parseInt(m.group(1)) : 0; }
+    private static int parseHeight(String r) { if (TextUtils.isEmpty(r)) return 0; Matcher m = Pattern.compile("(\\d+)").matcher(r); return m.find() ? Integer.parseInt(m.group(1)) : 0; }
     public static String formatCount(long n) { return n >= 1_000_000L ? String.format(Locale.US, "%.1fM", n / 1e6) : (n >= 1_000L ? String.format(Locale.US, "%.1fK", n / 1e3) : String.valueOf(n)); }
     public static String formatDuration(long s) { return s <= 0 ? "LIVE" : (s >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String.format(Locale.US, "%d:%02d", s / 60, s % 60)); }
 

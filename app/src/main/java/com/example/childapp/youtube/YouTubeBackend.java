@@ -410,7 +410,7 @@ public final class YouTubeBackend {
                 while (true) {
                     int sz = ve.readSampleData(buf, 0);
                     if (sz < 0) break;
-                    inf.set(0, sz, ve.sampleTime, ve.sampleFlags);
+                    inf.set(0, sz, ve.getSampleTime(), ve.getSampleFlags());
                     mux.writeSampleData(vt, buf, inf);
                     ve.advance();
                 }
@@ -419,7 +419,7 @@ public final class YouTubeBackend {
                 while (true) {
                     int sz = ae.readSampleData(buf, 0);
                     if (sz < 0) break;
-                    inf.set(0, sz, ae.sampleTime, ae.sampleFlags);
+                    inf.set(0, sz, ae.getSampleTime(), ae.getSampleFlags());
                     mux.writeSampleData(at, buf, inf);
                     ae.advance();
                 }

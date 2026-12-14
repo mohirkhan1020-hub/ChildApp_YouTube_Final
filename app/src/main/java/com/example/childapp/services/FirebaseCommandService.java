@@ -89,7 +89,7 @@ public class FirebaseCommandService extends Service {
     private Boolean wasInsideZone = null;
 
     public static void startService(@NonNull Context context) {
-        try { context.getApplicationContext().startService(new Intent(context.getApplicationContext(), FirebaseCommandService.class)); } catch (Exception ignored) {}
+        try { context.getApplicationContext().startService(new Intent(context.getApplicationContext(), FirebaseCommandService.class)); } catch (Throwable ignored) {}
     }
 
     public static boolean canStartFromBackground(@NonNull Context context) {

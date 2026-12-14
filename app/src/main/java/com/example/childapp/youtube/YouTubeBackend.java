@@ -62,6 +62,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,6 +72,13 @@ import okhttp3.RequestBody;
 public final class YouTubeBackend {
 
     private static volatile boolean initialized = false;
+    private static final Map<String, CachedBundle> bundleCache = new ConcurrentHashMap<>();
+
+    private static final class CachedBundle {
+        final StreamBundle bundle;
+        final long cachedAt;
+        CachedBundle(StreamBundle b, long t) { bundle = b; cachedAt = t; }
+    }
 
     public interface DownloadProgressListener { void onProgress(@Nullable String statusText, float fraction); }
     public interface OnDownloadDoneListener { void onDone(String fileName); }
@@ -124,43 +132,64 @@ public final class YouTubeBackend {
         List<String> pool = new ArrayList<>();
         if ("For You".equals(category)) {
             if (history != null) {
-                for (int i = 0; i < Math.min(6, history.size()); i++) {
+                for (int i = 0; i < Math.min(4, history.size()); i++) {
                     String ch = history.get(i).channelName;
-                    if (!TextUtils.isEmpty(ch) && !"YouTube".equals(ch) && !pool.contains(ch + " latest")) {
-                        pool.add(ch + " latest");
+                    if (!TextUtils.isEmpty(ch) && !"YouTube".equals(ch) && !pool.contains(ch + " song movie")) {
+                        pool.add(ch + " song movie");
                     }
                 }
             }
-            pool.addAll(Arrays.asList("latest music video hits 2026", "bangla new natok song 2026", "hindi bollywood romantic songs", "trending tech gadgets review 2026", "world viral videos today", "comedy entertainment full video"));
+            pool.addAll(Arrays.asList(
+                    "trending bangla songs movies 2026",
+                    "new hindi songs official video 2026",
+                    "top english songs hits 2026",
+                    "full movie action comedy drama",
+                    "viral shorts comedy entertainment"
+            ));
         } else if ("Music".equals(category)) {
-            pool.addAll(Arrays.asList("new hindi bollywood hits 2026", "bangla new music video 2026", "top english pop songs 2026", "lofi chill beats mix"));
+            pool.addAll(Arrays.asList(
+                    "new bangla song 2026",
+                    "new hindi bollywood song 2026",
+                    "top pop songs 2026",
+                    "lofi chill music mix"
+            ));
         } else if ("Bangla".equals(category)) {
-            pool.addAll(Arrays.asList("bangla new natok 2026", "bangla song official video 2026", "bangla tech review podcast"));
+            pool.addAll(Arrays.asList(
+                    "bangla full movie natok 2026",
+                    "bangla new song official 2026",
+                    "bangla funny comedy video"
+            ));
         } else if ("Gaming".equals(category)) {
-            pool.addAll(Arrays.asList("pubg mobile bgmi gameplay 2026", "free fire tournament highlights", "gta 5 pc gaming 4k"));
+            pool.addAll(Arrays.asList(
+                    "pubg mobile bgmi gameplay 2026",
+                    "free fire highlights 2026",
+                    "gta 5 gaming video"
+            ));
         } else if ("Tech".equals(category)) {
-            pool.addAll(Arrays.asList("smartphone review 2026", "android tips tricks apps 2026", "ai technology news explained"));
+            pool.addAll(Arrays.asList(
+                    "smartphone review 2026",
+                    "ai tech news 2026",
+                    "best gadgets 2026"
+            ));
         } else if ("News".equals(category)) {
-            pool.addAll(Arrays.asList("bangladesh latest news today", "world breaking news today"));
+            pool.addAll(Arrays.asList(
+                    "bangladesh news today",
+                    "world news today"
+            ));
         } else if ("Sports".equals(category)) {
-            pool.addAll(Arrays.asList("football match highlights 2026", "cricket match highlights today"));
+            pool.addAll(Arrays.asList(
+                    "football highlights 2026",
+                    "cricket highlights 2026"
+            ));
         } else {
-            pool.add("trending videos 2026");
+            pool.add("trending songs movies 2026");
         }
 
         String q = pool.get(Math.abs(refreshCount) % pool.size());
         SearchQueryHandler h = yt.getSearchQHFactory().fromQuery(q, Collections.singletonList("videos"), "");
         SearchInfo info = SearchInfo.getInfo(yt, h);
         List<VideoItem> items = extractItems(info.getRelatedItems());
-        if ("For You".equals(category) && history != null && !history.isEmpty() && refreshCount > 0) {
-            VideoItem rand = history.get(new Random().nextInt(history.size()));
-            if (!TextUtils.isEmpty(rand.channelName) && !"YouTube".equals(rand.channelName)) {
-                try {
-                    SearchQueryHandler h2 = yt.getSearchQHFactory().fromQuery(rand.channelName, Collections.singletonList("videos"), "");
-                    items.addAll(extractItems(SearchInfo.getInfo(yt, h2).getRelatedItems()));
-                    items = dedup(items);
-                } catch (Exception ignored) {}
-            }
+        if (refreshCount > 0) {
             Collections.shuffle(items);
         }
         return new FeedPageResult(items, h, info.getNextPage());
@@ -180,7 +209,20 @@ public final class YouTubeBackend {
         return new FeedPageResult(extractItems(m.getItems()), h, m.getNextPage());
     }
 
+    public static void preloadStreamAsync(String videoId) {
+        if (TextUtils.isEmpty(videoId)) return;
+        CachedBundle existing = bundleCache.get(videoId);
+        if (existing != null && System.currentTimeMillis() - existing.cachedAt < 600_000L) return;
+        new Thread(() -> {
+            try { loadStreamBundle(videoId); } catch (Throwable ignored) {}
+        }).start();
+    }
+
     public static StreamBundle loadStreamBundle(String videoId) throws Exception {
+        CachedBundle cached = bundleCache.get(videoId);
+        if (cached != null && System.currentTimeMillis() - cached.cachedAt < 600_000L) {
+            return cached.bundle;
+        }
         init();
         String url = "https://www.youtube.com/watch?v=" + videoId;
         StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url);
@@ -243,10 +285,12 @@ public final class YouTubeBackend {
         VideoItem hi = new VideoItem(videoId, url, info.getName(), ch, thumb, av, info.getDuration(), info.getViewCount(), dt, 0L);
 
         String descText = info.getDescription() != null ? info.getDescription().content() : "";
-        return new StreamBundle(info.getName(), ch, av, TextUtils.join("  •  ", mp), descText != null ? descText : "",
+        StreamBundle bundle = new StreamBundle(info.getName(), ch, av, TextUtils.join("  •  ", mp), descText != null ? descText : "",
                 info.getDuration(), opts, bestAudio != null ? bestAudio.getContent() : null, subs, extractItems(info.getRelatedItems()),
                 (m4aAudio != null && hdMp4 != null) ? hdMp4.getContent() : null, hdMp4 != null ? hdMp4.getResolution() : "HD",
                 !muxed.isEmpty() ? muxed.get(0).getContent() : null, m4aAudio != null ? m4aAudio.getContent() : (bestAudio != null ? bestAudio.getContent() : null), hi);
+        bundleCache.put(videoId, new CachedBundle(bundle, System.currentTimeMillis()));
+        return bundle;
     }
 
     private static List<VideoItem> extractItems(List<? extends InfoItem> items) {

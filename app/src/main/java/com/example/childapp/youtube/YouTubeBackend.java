@@ -2,6 +2,7 @@ package com.example.childapp.youtube;
 
 import android.annotation.SuppressLint;
 import android.app.DownloadManager;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.media.MediaCodec;
@@ -18,13 +19,7 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.example.childapp.youtube.YouTubeModels.FeedPageResult;
-import com.example.childapp.youtube.YouTubeModels.QualityOption;
-import com.example.childapp.youtube.YouTubeModels.SponsorSegment;
-import com.example.childapp.youtube.YouTubeModels.StreamBundle;
-import com.example.childapp.youtube.YouTubeModels.SubtitleCue;
-import com.example.childapp.youtube.YouTubeModels.SubtitleOption;
-import com.example.childapp.youtube.YouTubeModels.VideoItem;
+import com.example.childapp.youtube.YouTubeModels.*;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -65,6 +60,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -76,29 +72,17 @@ import okhttp3.RequestBody;
 public final class YouTubeBackend {
 
     private static volatile boolean initialized = false;
-    private static final ConcurrentHashMap<String, CachedBundle> bundleCache = new ConcurrentHashMap<>();
+    private static final Map<String, CachedBundle> bundleCache = new ConcurrentHashMap<>();
 
     private static final class CachedBundle {
         final StreamBundle bundle;
         final long cachedAt;
-
-        CachedBundle(StreamBundle b, long t) {
-            bundle = b;
-            cachedAt = t;
-        }
+        CachedBundle(StreamBundle b, long t) { bundle = b; cachedAt = t; }
     }
 
-    public interface DownloadProgressListener {
-        void onProgress(@Nullable String statusText, float fraction);
-    }
-
-    public interface OnDownloadDoneListener {
-        void onDone(String fileName);
-    }
-
-    public interface OnDownloadErrorListener {
-        void onError(String message);
-    }
+    public interface DownloadProgressListener { void onProgress(@Nullable String statusText, float fraction); }
+    public interface OnDownloadDoneListener { void onDone(String fileName); }
+    public interface OnDownloadErrorListener { void onError(String message); }
 
     private YouTubeBackend() {}
 
@@ -148,7 +132,7 @@ public final class YouTubeBackend {
         List<String> pool = new ArrayList<>();
         if ("For You".equals(category)) {
             if (history != null) {
-                for (int i = 0; i < Math.min(3, history.size()); i++) {
+                for (int i = 0; i < Math.min(4, history.size()); i++) {
                     String ch = history.get(i).channelName;
                     if (!TextUtils.isEmpty(ch) && !"YouTube".equals(ch) && !pool.contains(ch + " song movie")) {
                         pool.add(ch + " song movie");
@@ -160,7 +144,7 @@ public final class YouTubeBackend {
                     "new hindi songs official video 2026",
                     "top english songs hits 2026",
                     "full movie action comedy drama",
-                    "viral comedy entertainment video"
+                    "viral shorts comedy entertainment"
             ));
         } else if ("Music".equals(category)) {
             pool.addAll(Arrays.asList(
@@ -230,9 +214,7 @@ public final class YouTubeBackend {
         CachedBundle existing = bundleCache.get(videoId);
         if (existing != null && System.currentTimeMillis() - existing.cachedAt < 600_000L) return;
         new Thread(() -> {
-            try {
-                loadStreamBundle(videoId);
-            } catch (Throwable ignored) {}
+            try { loadStreamBundle(videoId); } catch (Throwable ignored) {}
         }).start();
     }
 
@@ -244,55 +226,28 @@ public final class YouTubeBackend {
         init();
         String url = "https://www.youtube.com/watch?v=" + videoId;
         StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url);
-
-        AudioStream bestAudio = null;
-        AudioStream m4aAudio = null;
+        AudioStream bestAudio = null, m4aAudio = null;
         for (AudioStream a : info.getAudioStreams()) {
             if (!a.isUrl()) continue;
-            if (bestAudio == null || a.getAverageBitrate() > bestAudio.getAverageBitrate()) {
-                bestAudio = a;
-            }
-            if (a.getFormat() == org.schabi.newpipe.extractor.MediaFormat.M4A
-                    && (m4aAudio == null || a.getAverageBitrate() > m4aAudio.getAverageBitrate())) {
-                m4aAudio = a;
-            }
+            if (bestAudio == null || a.getAverageBitrate() > bestAudio.getAverageBitrate()) bestAudio = a;
+            if (a.getFormat() == org.schabi.newpipe.extractor.MediaFormat.M4A && (m4aAudio == null || a.getAverageBitrate() > m4aAudio.getAverageBitrate())) m4aAudio = a;
         }
-
         List<VideoStream> mp4s = new ArrayList<>();
         for (VideoStream v : info.getVideoOnlyStreams()) {
-            if (v.isUrl() && v.getFormat() == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 && parseHeight(v.getResolution()) <= 1080) {
-                mp4s.add(v);
-            }
+            if (v.isUrl() && v.getFormat() == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 && parseHeight(v.getResolution()) <= 1080) mp4s.add(v);
         }
         Collections.sort(mp4s, (a, b) -> {
             int c = Integer.compare(parseHeight(b.getResolution()), parseHeight(a.getResolution()));
             return c != 0 ? c : Boolean.compare(isH264(b.getCodec()), isH264(a.getCodec()));
         });
         VideoStream hdMp4 = null;
-        for (VideoStream v : mp4s) {
-            if (isH264(v.getCodec())) {
-                hdMp4 = v;
-                break;
-            }
-        }
+        for (VideoStream v : mp4s) if (isH264(v.getCodec())) { hdMp4 = v; break; }
         if (hdMp4 == null && !mp4s.isEmpty()) hdMp4 = mp4s.get(0);
 
         List<QualityOption> opts = new ArrayList<>();
-        List<VideoStream> muxed = new ArrayList<>();
-        for (VideoStream m : info.getVideoStreams()) {
-            if (m.isUrl()) muxed.add(m);
-        }
-        Collections.sort(muxed, (a, b) -> Integer.compare(parseHeight(b.getResolution()), parseHeight(a.getResolution())));
-        for (VideoStream m : muxed) {
-            int h = parseHeight(m.getResolution());
-            opts.add(new QualityOption(h > 0 ? (h + "p (Muxed)") : m.getResolution(), h, m.getContent(), null, false));
-        }
-
         if (bestAudio != null) {
             List<VideoStream> sorted = new ArrayList<>();
-            for (VideoStream v : info.getVideoOnlyStreams()) {
-                if (v.isUrl()) sorted.add(v);
-            }
+            for (VideoStream v : info.getVideoOnlyStreams()) if (v.isUrl()) sorted.add(v);
             Collections.sort(sorted, (a, b) -> {
                 int c = Integer.compare(parseHeight(b.getResolution()), parseHeight(a.getResolution()));
                 return c != 0 ? c : Integer.compare(codecScore(b.getCodec(), b.getFormat()), codecScore(a.getCodec(), a.getFormat()));
@@ -300,15 +255,17 @@ public final class YouTubeBackend {
             Set<Integer> seen = new HashSet<>();
             for (VideoStream v : sorted) {
                 int h = parseHeight(v.getResolution());
-                if (h > 0 && seen.add(h)) {
-                    opts.add(new QualityOption(h + "p", h, v.getContent(), bestAudio.getContent(), false));
-                }
+                if (h > 0 && seen.add(h)) opts.add(new QualityOption(h + "p", h, v.getContent(), bestAudio.getContent(), false));
             }
         }
-
-        if (!TextUtils.isEmpty(info.getHlsUrl())) {
-            opts.add(new QualityOption("Auto (HLS)", 0, info.getHlsUrl(), null, true));
+        List<VideoStream> muxed = new ArrayList<>();
+        for (VideoStream m : info.getVideoStreams()) if (m.isUrl()) muxed.add(m);
+        Collections.sort(muxed, (a, b) -> Integer.compare(parseHeight(b.getResolution()), parseHeight(a.getResolution())));
+        for (VideoStream m : muxed) {
+            int h = parseHeight(m.getResolution());
+            opts.add(new QualityOption(h > 0 ? (h + "p (Muxed)") : m.getResolution(), h, m.getContent(), null, false));
         }
+        if (!TextUtils.isEmpty(info.getHlsUrl())) opts.add(new QualityOption("Auto (HLS)", 0, info.getHlsUrl(), null, true));
 
         List<SubtitleOption> subs = new ArrayList<>();
         Set<String> seenL = new HashSet<>();
@@ -328,38 +285,12 @@ public final class YouTubeBackend {
         VideoItem hi = new VideoItem(videoId, url, info.getName(), ch, thumb, av, info.getDuration(), info.getViewCount(), dt, 0L);
 
         String descText = info.getDescription() != null ? info.getDescription().content() : "";
-        StreamBundle bundle = new StreamBundle(
-                info.getName(),
-                ch,
-                av,
-                TextUtils.join("  •  ", mp),
-                descText != null ? descText : "",
-                info.getDuration(),
-                opts,
-                bestAudio != null ? bestAudio.getContent() : null,
-                subs,
-                extractItems(info.getRelatedItems()),
-                (m4aAudio != null && hdMp4 != null) ? hdMp4.getContent() : null,
-                hdMp4 != null ? hdMp4.getResolution() : "HD",
-                !muxed.isEmpty() ? muxed.get(0).getContent() : null,
-                m4aAudio != null ? m4aAudio.getContent() : (bestAudio != null ? bestAudio.getContent() : null),
-                hi
-        );
+        StreamBundle bundle = new StreamBundle(info.getName(), ch, av, TextUtils.join("  •  ", mp), descText != null ? descText : "",
+                info.getDuration(), opts, bestAudio != null ? bestAudio.getContent() : null, subs, extractItems(info.getRelatedItems()),
+                (m4aAudio != null && hdMp4 != null) ? hdMp4.getContent() : null, hdMp4 != null ? hdMp4.getResolution() : "HD",
+                !muxed.isEmpty() ? muxed.get(0).getContent() : null, m4aAudio != null ? m4aAudio.getContent() : (bestAudio != null ? bestAudio.getContent() : null), hi);
         bundleCache.put(videoId, new CachedBundle(bundle, System.currentTimeMillis()));
         return bundle;
-    }
-
-    public static String friendlyStreamError(@Nullable Throwable e) {
-        String raw = (e != null && e.getMessage() != null) ? e.getMessage().toLowerCase(Locale.ROOT) : "";
-        if (raw.contains("anonymous watch access") || raw.contains("bot") || raw.contains("sign in")) {
-            return "VPN সার্ভারের IP-তে YouTube সাময়িকভাবে বেনামী প্লে সীমিত করেছে। VPN সার্ভার বদলান বা Split Tunneling ব্যবহার করুন।";
-        }
-        if (raw.contains("timeout") || raw.contains("unable to resolve") || raw.contains("network")) {
-            return "নেটওয়ার্ক বা VPN টানেলে দেরি হচ্ছে। VPN সার্ভার পরিবর্তন করে আবার চেষ্টা করুন।";
-        }
-        return (e != null && !TextUtils.isEmpty(e.getLocalizedMessage()))
-                ? e.getLocalizedMessage()
-                : "ভিডিও স্ট্রিম লোড করা যায়নি।";
     }
 
     private static List<VideoItem> extractItems(List<? extends InfoItem> items) {
@@ -370,18 +301,9 @@ public final class YouTubeBackend {
                 StreamInfoItem s = (StreamInfoItem) it;
                 String id = extractYouTubeVideoId(s.getUrl());
                 if (TextUtils.isEmpty(id)) id = s.getUrl();
-                list.add(new VideoItem(
-                        id,
-                        s.getUrl(),
-                        s.getName(),
-                        !TextUtils.isEmpty(s.getUploaderName()) ? s.getUploaderName() : "YouTube",
-                        bestThumb(s.getThumbnails()),
-                        s.getUploaderAvatars().isEmpty() ? null : s.getUploaderAvatars().get(0).getUrl(),
-                        s.getDuration(),
-                        s.getViewCount(),
-                        formatUploadDate(s.getTextualUploadDate()),
-                        0L
-                ));
+                list.add(new VideoItem(id, s.getUrl(), s.getName(), !TextUtils.isEmpty(s.getUploaderName()) ? s.getUploaderName() : "YouTube",
+                        bestThumb(s.getThumbnails()), s.getUploaderAvatars().isEmpty() ? null : s.getUploaderAvatars().get(0).getUrl(),
+                        s.getDuration(), s.getViewCount(), formatUploadDate(s.getTextualUploadDate()), 0L));
             }
         }
         return dedup(list);
@@ -423,14 +345,8 @@ public final class YouTubeBackend {
             if (days == 0) return "Today";
             if (days == 1) return "1 day ago";
             if (days < 7) return days + " days ago";
-            if (days < 30) {
-                long w = days / 7;
-                return w == 1 ? "1 week ago" : w + " weeks ago";
-            }
-            if (days < 365) {
-                long m = days / 30;
-                return m == 1 ? "1 month ago" : m + " months ago";
-            }
+            if (days < 30) { long w = days / 7; return w == 1 ? "1 week ago" : w + " weeks ago"; }
+            if (days < 365) { long m = days / 30; return m == 1 ? "1 month ago" : m + " months ago"; }
             long y = days / 365;
             return y == 1 ? "1 year ago" : y + " years ago";
         } catch (Exception e) {
@@ -447,8 +363,7 @@ public final class YouTubeBackend {
                 for (int i = 0; i < a.length(); i++) {
                     JSONObject o = a.getJSONObject(i);
                     JSONArray seg = o.getJSONArray("segment");
-                    long s = (long) (seg.getDouble(0) * 1000);
-                    long e = (long) (seg.getDouble(1) * 1000);
+                    long s = (long) (seg.getDouble(0) * 1000), e = (long) (seg.getDouble(1) * 1000);
                     if (e > s + 500) l.add(new SponsorSegment(s, e, o.optString("category", "sponsor")));
                 }
             }
@@ -477,15 +392,11 @@ public final class YouTubeBackend {
                     List<String> lines = new ArrayList<>();
                     for (String ln : block.split("\n")) if (!ln.trim().isEmpty()) lines.add(ln);
                     int idx = -1;
-                    for (int i = 0; i < lines.size(); i++) if (lines.get(i).contains("-->")) {
-                        idx = i;
-                        break;
-                    }
+                    for (int i = 0; i < lines.size(); i++) if (lines.get(i).contains("-->")) { idx = i; break; }
                     if (idx == -1) continue;
                     String[] p = lines.get(idx).split("-->");
                     if (p.length < 2) continue;
-                    long s = parseVttTime(p[0].trim());
-                    long e = parseVttTime(p[1].trim().split(" ")[0]);
+                    long s = parseVttTime(p[0].trim()), e = parseVttTime(p[1].trim().split(" ")[0]);
                     StringBuilder sb = new StringBuilder();
                     for (int i = idx + 1; i < lines.size(); i++) {
                         if (sb.length() > 0) sb.append("\n");
@@ -525,26 +436,16 @@ public final class YouTubeBackend {
             pl.onProgress("Merging HD MP4...", 0.90f);
 
             MediaMuxer mux = new MediaMuxer(to.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            MediaExtractor ve = new MediaExtractor();
-            ve.setDataSource(tv.getAbsolutePath());
-            MediaExtractor ae = new MediaExtractor();
-            ae.setDataSource(ta.getAbsolutePath());
+            MediaExtractor ve = new MediaExtractor(); ve.setDataSource(tv.getAbsolutePath());
+            MediaExtractor ae = new MediaExtractor(); ae.setDataSource(ta.getAbsolutePath());
             int vt = -1, at = -1;
             for (int i = 0; i < ve.getTrackCount(); i++) {
                 MediaFormat f = ve.getTrackFormat(i);
-                if (String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) {
-                    ve.selectTrack(i);
-                    vt = mux.addTrack(f);
-                    break;
-                }
+                if (String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) { ve.selectTrack(i); vt = mux.addTrack(f); break; }
             }
             for (int i = 0; i < ae.getTrackCount(); i++) {
                 MediaFormat f = ae.getTrackFormat(i);
-                if (String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("audio/")) {
-                    ae.selectTrack(i);
-                    at = mux.addTrack(f);
-                    break;
-                }
+                if (String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("audio/")) { ae.selectTrack(i); at = mux.addTrack(f); break; }
             }
             mux.start();
             ByteBuffer buf = ByteBuffer.allocate(1024 * 1024);
@@ -567,10 +468,7 @@ public final class YouTubeBackend {
                     ae.advance();
                 }
             }
-            mux.stop();
-            mux.release();
-            ve.release();
-            ae.release();
+            mux.stop(); mux.release(); ve.release(); ae.release();
 
             String safe = title.replaceAll("[^a-zA-Z0-9._ -]", "_");
             if (safe.length() > 50) safe = safe.substring(0, 50);
@@ -609,9 +507,7 @@ public final class YouTubeBackend {
             pl.onProgress(null, 0f);
             err.onError(e.getLocalizedMessage() != null ? e.getLocalizedMessage() : "Download failed");
         } finally {
-            tv.delete();
-            ta.delete();
-            to.delete();
+            tv.delete(); ta.delete(); to.delete();
             if (wl != null && wl.isHeld()) wl.release();
         }
     }
@@ -622,9 +518,7 @@ public final class YouTubeBackend {
         try (okhttp3.Response pr = cl.newCall(new okhttp3.Request.Builder().url(url).header("Range", "bytes=0-0").build()).execute()) {
             String cr = pr.header("Content-Range");
             if (cr != null && cr.contains("/")) {
-                try {
-                    total = Long.parseLong(cr.substring(cr.indexOf('/') + 1).trim());
-                } catch (Exception ignored) {}
+                try { total = Long.parseLong(cr.substring(cr.indexOf('/') + 1).trim()); } catch (Exception ignored) {}
             }
         }
         try (FileOutputStream out = new FileOutputStream(dest, false)) {
@@ -686,16 +580,10 @@ public final class YouTubeBackend {
 
     public static final class OkHttpDownloader extends Downloader {
         private static volatile OkHttpDownloader inst;
-
         public static OkHttpDownloader getInstance() {
-            if (inst == null) {
-                synchronized (OkHttpDownloader.class) {
-                    if (inst == null) inst = new OkHttpDownloader();
-                }
-            }
+            if (inst == null) synchronized (OkHttpDownloader.class) { if (inst == null) inst = new OkHttpDownloader(); }
             return inst;
         }
-
         @Override
         public Response execute(@NonNull Request req) throws IOException, ReCaptchaException {
             byte[] raw = req.dataToSend();

@@ -184,71 +184,43 @@ public class FirebaseHelper {
     }
 
     private ValueEventListener connectedListener;
-
     public void setupRealtimePresence(@NonNull String deviceId) {
         if (TextUtils.isEmpty(deviceId)) return;
-        DatabaseReference deviceRef = rootRef.child("devices").child(deviceId);
-        DatabaseReference connectedRef = FirebaseDatabase.getInstance().getReference(".info/connected");
-
-        if (connectedListener != null) {
-            try { connectedRef.removeEventListener(connectedListener); } catch (Exception ignored) {}
-        }
-
+        DatabaseReference devRef = rootRef.child("devices").child(deviceId);
+        DatabaseReference connRef = FirebaseDatabase.getInstance().getReference(".info/connected");
+        if (connectedListener != null) { try { connRef.removeEventListener(connectedListener); } catch (Exception ignored) {} }
         connectedListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                Boolean connected = snapshot.getValue(Boolean.class);
-                if (Boolean.TRUE.equals(connected)) {
-                    deviceRef.child("online").onDisconnect().setValue(false);
-                    deviceRef.child("lastSeen").onDisconnect().setValue(ServerValue.TIMESTAMP);
-
-                    Map<String, Object> onlineMap = new HashMap<>();
-                    onlineMap.put("online", true);
-                    onlineMap.put("lastSeen", ServerValue.TIMESTAMP);
-                    deviceRef.updateChildren(onlineMap);
+            @Override public void onDataChange(@NonNull DataSnapshot s) {
+                if (Boolean.TRUE.equals(s.getValue(Boolean.class))) {
+                    devRef.child("online").onDisconnect().setValue(false);
+                    devRef.child("lastSeen").onDisconnect().setValue(ServerValue.TIMESTAMP);
+                    Map<String, Object> m = new HashMap<>(); m.put("online", true); m.put("lastSeen", ServerValue.TIMESTAMP);
+                    devRef.updateChildren(m);
                 }
             }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {}
+            @Override public void onCancelled(@NonNull DatabaseError e) {}
         };
-        connectedRef.addValueEventListener(connectedListener);
+        connRef.addValueEventListener(connectedListener);
     }
-
-    public void linkWithGmailAccount(@NonNull String gmail, @Nullable String displayName,
-                                     @NonNull String deviceName, @NonNull LinkCallback callback) {
-        String cleanEmail = gmail.trim().toLowerCase(Locale.ROOT);
-        String emailKey = "gmail_" + cleanEmail.replaceAll("[^a-z0-9]", "_");
-        if (emailKey.length() > 48) {
-            emailKey = emailKey.substring(0, 48);
-        }
-        final String finalDeviceId = emailKey;
-        final String finalChildName = !TextUtils.isEmpty(displayName) ? displayName : cleanEmail.split("@")[0];
-
+    public void linkWithGmailAccount(@NonNull String gmail, @Nullable String displayName, @NonNull String deviceName, @NonNull LinkCallback cb) {
+        String clean = gmail.trim().toLowerCase(Locale.ROOT);
+        String key = "gmail_" + clean.replaceAll("[^a-z0-9]", "_");
+        if (key.length() > 48) key = key.substring(0, 48);
+        final String devId = key;
+        final String cName = !TextUtils.isEmpty(displayName) ? displayName : clean.split("@")[0];
         Map<String, Object> meta = new HashMap<>();
-        meta.put("deviceName", deviceName + " (" + finalChildName + ")");
-        meta.put("childEmail", cleanEmail);
-        meta.put("childName", finalChildName);
-        meta.put("linked", true);
-        meta.put("online", true);
-        meta.put("lastSeen", ServerValue.TIMESTAMP);
-
-        rootRef.child("devices").child(finalDeviceId).updateChildren(meta)
-                .addOnSuccessListener(unused -> {
-                    setupRealtimePresence(finalDeviceId);
-                    uploadEvent(finalDeviceId, AppInfoHelper.getTodayDateKey(),
-                            "DEVICE_LINKED", "Gmail Signed In", cleanEmail + " signed in on " + deviceName);
-                    callback.onSuccess(finalDeviceId);
-                })
-                .addOnFailureListener(e -> callback.onFailure("Failed: " + e.getMessage()));
+        meta.put("deviceName", deviceName + " (" + cName + ")"); meta.put("childEmail", clean); meta.put("childName", cName);
+        meta.put("linked", true); meta.put("online", true); meta.put("lastSeen", ServerValue.TIMESTAMP);
+        rootRef.child("devices").child(devId).updateChildren(meta).addOnSuccessListener(u -> {
+            setupRealtimePresence(devId);
+            uploadEvent(devId, AppInfoHelper.getTodayDateKey(), "DEVICE_LINKED", "Gmail Signed In", clean + " signed in");
+            cb.onSuccess(devId);
+        }).addOnFailureListener(e -> cb.onFailure("Failed: " + e.getMessage()));
     }
-
     public void updateLastSeen(@NonNull String deviceId) {
         if (TextUtils.isEmpty(deviceId)) return;
-        Map<String, Object> map = new HashMap<>();
-        map.put("online", true);
-        map.put("lastSeen", ServerValue.TIMESTAMP);
-        rootRef.child("devices").child(deviceId).updateChildren(map);
+        Map<String, Object> m = new HashMap<>(); m.put("online", true); m.put("lastSeen", ServerValue.TIMESTAMP);
+        rootRef.child("devices").child(deviceId).updateChildren(m);
     }
 
     public void uploadTelemetry(@NonNull String deviceId, int batteryPercent,

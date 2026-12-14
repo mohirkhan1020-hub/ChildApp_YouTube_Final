@@ -14,13 +14,18 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+
 import com.example.childapp.utils.PrefsHelper;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
+
+import java.util.Map;
 
 public class StrictAdminLockService extends Service {
     private WindowManager wm;
@@ -31,6 +36,7 @@ public class StrictAdminLockService extends Service {
     private String lockReason = "Locked by Admin. Waiting for Admin approval...";
 
     public static void startOrUpdate(Context ctx) {
+        if (ctx == null) return;
         try {
             Intent i = new Intent(ctx.getApplicationContext(), StrictAdminLockService.class);
             ctx.getApplicationContext().startService(i);
@@ -54,11 +60,13 @@ public class StrictAdminLockService extends Service {
                         Object val = s.getValue();
                         if (val instanceof Boolean) {
                             shouldLock = (Boolean) val;
-                        } else if (val instanceof java.util.Map) {
-                            Object en = ((java.util.Map<?, ?>) val).get("locked");
-                            Object m = ((java.util.Map<?, ?>) val).get("message");
+                        } else if (val instanceof Map) {
+                            Object en = ((Map<?, ?>) val).get("locked");
+                            Object m = ((Map<?, ?>) val).get("message");
                             if (en instanceof Boolean) shouldLock = (Boolean) en;
-                            if (m != null && !TextUtils.isEmpty(String.valueOf(m))) msg = String.valueOf(m);
+                            if (m != null && !TextUtils.isEmpty(String.valueOf(m))) {
+                                msg = String.valueOf(m);
+                            }
                         }
                     }
                     lockedByAdmin = shouldLock;
@@ -91,7 +99,7 @@ public class StrictAdminLockService extends Service {
         box.setPadding(48, 48, 48, 48);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("🔒 DEVICE LOCKED BY ADMIN");
+        tvTitle.setText("DEVICE LOCKED BY ADMIN");
         tvTitle.setTextColor(Color.parseColor("#FF2E4C"));
         tvTitle.setTextSize(22f);
         tvTitle.setGravity(Gravity.CENTER);

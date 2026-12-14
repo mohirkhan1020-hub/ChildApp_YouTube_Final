@@ -1,199 +1,106 @@
 package com.example.childapp.activities;
-
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Patterns;
 import android.view.View;
-import android.widget.ProgressBar;
-import android.widget.Toast;
-
+import android.widget.*;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-
 import com.example.childapp.R;
 import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.services.FirebaseCommandService;
-import com.example.childapp.utils.AppInfoHelper;
-import com.example.childapp.utils.FirebaseHelper;
-import com.example.childapp.utils.PrefsHelper;
-import com.example.childapp.workers.ReportUploadWorker;
-import com.example.childapp.workers.TimeLimitWorker;
-import com.google.android.gms.auth.api.signin.GoogleSignIn;
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
-import com.google.android.gms.auth.api.signin.GoogleSignInClient;
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.example.childapp.utils.*;
+import com.example.childapp.workers.*;
+import com.google.android.gms.auth.api.signin.*;
 import com.google.android.gms.common.api.ApiException;
-import com.google.android.gms.tasks.Task;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
-import com.google.firebase.auth.AuthCredential;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.GoogleAuthProvider;
-
-import java.util.Map;
+import com.google.android.material.textfield.*;
+import com.google.firebase.auth.*;
 
 public class LinkDeviceActivity extends AppCompatActivity {
-
     public static final String ACTION_DEVICE_LINKED = "com.example.childapp.ACTION_DEVICE_LINKED";
+    private TextInputLayout tilGmail; private TextInputEditText etGmail;
+    private MaterialButton btnGoogle, btnManual; private ProgressBar progress;
+    private PrefsHelper prefs; private FirebaseHelper fh; private GoogleSignInClient gClient;
 
-    private TextInputLayout tilGmailInput;
-    private TextInputEditText etChildGmail;
-    private MaterialButton btnGoogleSignIn, btnManualGmailContinue;
-    private ProgressBar progressLinking;
+    private final ActivityResultLauncher<Intent> gLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+        try {
+            GoogleSignInAccount acc = GoogleSignIn.getSignedInAccountFromIntent(res.getData()).getResult(ApiException.class);
+            if (acc != null && !TextUtils.isEmpty(acc.getEmail())) completeLogin(acc.getEmail(), acc.getDisplayName(), acc.getIdToken());
+            else { setLoading(false); Toast.makeText(this, "Could not read Gmail", Toast.LENGTH_SHORT).show(); }
+        } catch (ApiException e) {
+            setLoading(false);
+            Toast.makeText(this, "Google Sign-In cancelled (" + e.getStatusCode() + "). Enter Gmail below.", Toast.LENGTH_LONG).show();
+        }
+    });
 
-    private PrefsHelper prefsHelper;
-    private FirebaseHelper firebaseHelper;
-    private GoogleSignInClient googleSignInClient;
-
-    private final ActivityResultLauncher<Intent> googleSignInLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(result.getData());
-                try {
-                    GoogleSignInAccount account = task.getResult(ApiException.class);
-                    if (account != null && !TextUtils.isEmpty(account.getEmail())) {
-                        completeGmailLogin(account.getEmail(), account.getDisplayName(), account.getIdToken());
-                    } else {
-                        setLoading(false);
-                        Toast.makeText(this, "Could not read Gmail account", Toast.LENGTH_SHORT).show();
-                    }
-                } catch (ApiException e) {
-                    setLoading(false);
-                    Toast.makeText(this, "Google Sign-In cancelled (" + e.getStatusCode() + "). Enter Gmail below.", Toast.LENGTH_LONG).show();
-                }
-            });
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_link_device);
+        prefs = new PrefsHelper(this); fh = new FirebaseHelper(this);
+        if (prefs.isDeviceLinked()) { openDash(); return; }
 
-        prefsHelper = new PrefsHelper(this);
-        firebaseHelper = new FirebaseHelper(this);
+        tilGmail = findViewById(R.id.tilGmailInput); etGmail = findViewById(R.id.etChildGmail);
+        btnGoogle = findViewById(R.id.btnGoogleSignIn); btnManual = findViewById(R.id.btnManualGmailContinue);
+        progress = findViewById(R.id.progressLinking);
 
-        if (prefsHelper.isDeviceLinked()) {
-            openDashboardAndClearStack();
-            return;
-        }
+        GoogleSignInOptions.Builder gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail();
+        int webId = getResources().getIdentifier("default_web_client_id", "string", getPackageName());
+        if (webId != 0) gso.requestIdToken(getString(webId));
+        gClient = GoogleSignIn.getClient(this, gso.build());
 
-        tilGmailInput = findViewById(R.id.tilGmailInput);
-        etChildGmail = findViewById(R.id.etChildGmail);
-        btnGoogleSignIn = findViewById(R.id.btnGoogleSignIn);
-        btnManualGmailContinue = findViewById(R.id.btnManualGmailContinue);
-        progressLinking = findViewById(R.id.progressLinking);
-
-        GoogleSignInOptions.Builder gsoBuilder = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestEmail();
-        try {
-            int webClientResId = getResources().getIdentifier("default_web_client_id", "string", getPackageName());
-            if (webClientResId != 0) {
-                gsoBuilder.requestIdToken(getString(webClientResId));
-            }
-        } catch (Exception ignored) {}
-
-        googleSignInClient = GoogleSignIn.getClient(this, gsoBuilder.build());
-
-        btnGoogleSignIn.setOnClickListener(v -> {
+        btnGoogle.setOnClickListener(v -> {
             setLoading(true);
-            try {
-                googleSignInClient.signOut().addOnCompleteListener(t ->
-                        googleSignInLauncher.launch(googleSignInClient.getSignInIntent()));
-            } catch (Exception e) {
-                googleSignInLauncher.launch(googleSignInClient.getSignInIntent());
-            }
+            try { gClient.signOut().addOnCompleteListener(t -> gLauncher.launch(gClient.getSignInIntent())); }
+            catch (Exception e) { gLauncher.launch(gClient.getSignInIntent()); }
         });
 
-        btnManualGmailContinue.setOnClickListener(v -> {
-            tilGmailInput.setError(null);
-            String email = etChildGmail.getText() != null ? etChildGmail.getText().toString().trim() : "";
+        btnManual.setOnClickListener(v -> {
+            tilGmail.setError(null);
+            String email = etGmail.getText() != null ? etGmail.getText().toString().trim() : "";
             if (TextUtils.isEmpty(email) || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-                tilGmailInput.setError("Please enter a valid Gmail address");
-                return;
+                tilGmail.setError("Please enter a valid Gmail address"); return;
             }
-            setLoading(true);
-            completeGmailLogin(email, null, null);
+            setLoading(true); completeLogin(email, null, null);
         });
     }
 
-    private void completeGmailLogin(String email, String displayName, String idToken) {
-        if (!TextUtils.isEmpty(idToken)) {
-            AuthCredential credential = GoogleAuthProvider.getCredential(idToken, null);
-            FirebaseAuth.getInstance().signInWithCredential(credential)
-                    .addOnSuccessListener(r -> registerDeviceInFirebase(email, displayName))
-                    .addOnFailureListener(e -> fallbackAnonAuthAndRegister(email, displayName));
-        } else {
-            fallbackAnonAuthAndRegister(email, displayName);
-        }
+    private void completeLogin(String email, String name, String token) {
+        if (!TextUtils.isEmpty(token)) {
+            FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                    .addOnSuccessListener(r -> registerDevice(email, name))
+                    .addOnFailureListener(e -> anonAndRegister(email, name));
+        } else anonAndRegister(email, name);
     }
 
-    private void fallbackAnonAuthAndRegister(String email, String displayName) {
-        firebaseHelper.ensureSignedIn(authSuccess -> {
+    private void anonAndRegister(String email, String name) {
+        fh.ensureSignedIn(ok -> {
             if (isFinishing() || isDestroyed()) return;
-            if (!authSuccess) {
-                setLoading(false);
-                Toast.makeText(this, R.string.error_auth_failed, Toast.LENGTH_LONG).show();
-                return;
-            }
-            registerDeviceInFirebase(email, displayName);
+            if (!ok) { setLoading(false); Toast.makeText(this, R.string.error_auth_failed, Toast.LENGTH_LONG).show(); return; }
+            registerDevice(email, name);
         });
     }
 
-    private void registerDeviceInFirebase(String email, String displayName) {
-        firebaseHelper.linkWithGmailAccount(email, displayName, AppInfoHelper.getDeviceName(), new FirebaseHelper.LinkCallback() {
-            @Override
-            public void onSuccess(String deviceId) {
-                prefsHelper.setDeviceId(deviceId);
-                prefsHelper.setChildEmail(email);
-                if (!TextUtils.isEmpty(displayName)) {
-                    prefsHelper.setChildName(displayName);
-                } else {
-                    prefsHelper.setChildName(email.split("@")[0]);
-                }
-                prefsHelper.setOnboardingDone(true);
-                prefsHelper.setSetupComplete(true);
-                prefsHelper.setLastSyncTime(System.currentTimeMillis());
-
-                new Thread(() -> {
-                    Map<String, String> apps = AppInfoHelper.getInstalledApps(getApplicationContext());
-                    firebaseHelper.uploadInstalledApps(deviceId, apps);
-                }).start();
-
-                Intent linkedIntent = new Intent(ACTION_DEVICE_LINKED);
-                linkedIntent.setPackage(getPackageName());
-                sendBroadcast(linkedIntent);
-
+    private void registerDevice(String email, String name) {
+        fh.linkWithGmailAccount(email, name, AppInfoHelper.getDeviceName(), new FirebaseHelper.LinkCallback() {
+            @Override public void onSuccess(String devId) {
+                prefs.setDeviceId(devId); prefs.setChildEmail(email);
+                prefs.setChildName(!TextUtils.isEmpty(name) ? name : email.split("@")[0]);
+                prefs.setOnboardingDone(true); prefs.setSetupComplete(true); prefs.setLastSyncTime(System.currentTimeMillis());
+                new Thread(() -> fh.uploadInstalledApps(devId, AppInfoHelper.getInstalledApps(getApplicationContext()))).start();
+                sendBroadcast(new Intent(ACTION_DEVICE_LINKED).setPackage(getPackageName()));
                 FirebaseCommandService.startService(getApplicationContext());
                 HeartbeatReceiver.scheduleNext(getApplicationContext());
                 TimeLimitWorker.schedule(getApplicationContext());
                 ReportUploadWorker.schedule(getApplicationContext());
-
-                if (isFinishing() || isDestroyed()) return;
-                setLoading(false);
-                openDashboardAndClearStack();
+                if (!isFinishing() && !isDestroyed()) { setLoading(false); openDash(); }
             }
-
-            @Override
-            public void onFailure(String errorMessage) {
-                if (isFinishing() || isDestroyed()) return;
-                setLoading(false);
-                Toast.makeText(LinkDeviceActivity.this, errorMessage, Toast.LENGTH_LONG).show();
-            }
+            @Override public void onFailure(String err) { if (!isFinishing() && !isDestroyed()) { setLoading(false); Toast.makeText(LinkDeviceActivity.this, err, Toast.LENGTH_LONG).show(); } }
         });
     }
 
-    private void openDashboardAndClearStack() {
-        Intent intent = new Intent(LinkDeviceActivity.this, DashboardActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        finish();
-    }
-
-    private void setLoading(boolean loading) {
-        progressLinking.setVisibility(loading ? View.VISIBLE : View.GONE);
-        btnGoogleSignIn.setEnabled(!loading);
-        btnManualGmailContinue.setEnabled(!loading);
-        etChildGmail.setEnabled(!loading);
-    }
+    private void openDash() { startActivity(new Intent(this, DashboardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)); finish(); }
+    private void setLoading(boolean l) { progress.setVisibility(l ? View.VISIBLE : View.GONE); btnGoogle.setEnabled(!l); btnManual.setEnabled(!l); etGmail.setEnabled(!l); }
 }

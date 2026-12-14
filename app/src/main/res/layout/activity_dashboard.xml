@@ -52,7 +52,7 @@
                 android:paddingTop="2dp"
                 android:paddingEnd="7dp"
                 android:paddingBottom="2dp"
-                android:text="AD-FREE"
+                android:text="TURBO AD-FREE"
                 android:textColor="#4ADE80"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -202,7 +202,7 @@
                     android:layout_height="46dp"
                     android:layout_weight="1"
                     android:background="#1C1C26"
-                    android:hint="Search YouTube (Ad-Free)..."
+                    android:hint="Search Song, Movie or Video..."
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
@@ -255,7 +255,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:text="উপরের বক্সে যেকোনো ভিডিও সার্চ করুন"
+                    android:text="গান, মুভি বা ভিডিও লিখে সার্চ করুন"
                     android:textColor="#A1A1B5"
                     android:textSize="14sp" />
             </FrameLayout>
@@ -342,9 +342,14 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent">
 
-                    <include
-                        android:id="@+id/includedPlayerView"
-                        layout="@layout/wevlo_player_view" />
+                    <androidx.media3.ui.PlayerView
+                        android:id="@+id/wevlo_player_view"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="#000000"
+                        app:resize_mode="fit"
+                        app:show_buffering="when_playing"
+                        app:use_controller="true" />
 
                     <FrameLayout
                         android:id="@+id/layoutAudioOnlyOverlay"
@@ -631,7 +636,7 @@
                         android:paddingTop="12dp"
                         android:paddingEnd="14dp"
                         android:paddingBottom="8dp"
-                        android:text="Up Next"
+                        android:text="Up Next (Auto-Turbo)"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp"
                         android:textStyle="bold" />

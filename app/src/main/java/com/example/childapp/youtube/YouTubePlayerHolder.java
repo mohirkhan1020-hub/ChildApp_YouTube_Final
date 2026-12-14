@@ -1,0 +1,29 @@
+package com.example.childapp.youtube;
+import android.content.Context;
+import androidx.annotation.OptIn;
+import androidx.media3.common.*;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.*;
+
+public final class YouTubePlayerHolder {
+    private static volatile ExoPlayer player;
+    public static String currentTitle = "YouTube", currentChannel = "YouTube", currentThumbnailUrl = null;
+    private YouTubePlayerHolder() {}
+
+    @OptIn(markerClass = UnstableApi.class)
+    public static ExoPlayer ensurePlayer(Context ctx) {
+        if (player == null) {
+            synchronized (YouTubePlayerHolder.class) {
+                if (player == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build();
+                    DefaultRenderersFactory rf = new DefaultRenderersFactory(ctx.getApplicationContext()).setEnableDecoderFallback(true);
+                    player = new ExoPlayer.Builder(ctx.getApplicationContext(), rf)
+                            .setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L)
+                            .setWakeMode(C.WAKE_MODE_NETWORK).setHandleAudioBecomingNoisy(true).setAudioAttributes(attrs, true).build();
+                }
+            }
+        }
+        return player;
+    }
+    public static ExoPlayer getPlayer() { return player; }
+}

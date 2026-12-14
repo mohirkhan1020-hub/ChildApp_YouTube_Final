@@ -62,20 +62,14 @@ public class LinkDeviceActivity extends AppCompatActivity {
                     }
                 } catch (Throwable e) {
                     setLoading(false);
-                    Toast.makeText(this, "Google Sign-In unavailable. Enter Gmail in the box below.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Enter Gmail in the box below.", Toast.LENGTH_SHORT).show();
                 }
             });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        try {
-            setContentView(R.layout.activity_link_device);
-        } catch (Throwable t) {
-            Toast.makeText(this, "UI Error: " + t.getMessage(), Toast.LENGTH_LONG).show();
-            finish();
-            return;
-        }
+        setContentView(R.layout.activity_link_device);
 
         prefs = new PrefsHelper(this);
         fh = new FirebaseHelper(this);
@@ -108,7 +102,7 @@ public class LinkDeviceActivity extends AppCompatActivity {
 
         btnGoogle.setOnClickListener(v -> {
             if (gClient == null) {
-                Toast.makeText(this, "Please type your Gmail address in the box below.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Type your Gmail in the box below.", Toast.LENGTH_SHORT).show();
                 return;
             }
             setLoading(true);
@@ -118,12 +112,12 @@ public class LinkDeviceActivity extends AppCompatActivity {
                         gLauncher.launch(gClient.getSignInIntent());
                     } catch (Throwable ex) {
                         setLoading(false);
-                        Toast.makeText(this, "Enter Gmail in the box below.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Type your Gmail in the box below.", Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Throwable e) {
                 setLoading(false);
-                Toast.makeText(this, "Enter Gmail in the box below.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Type your Gmail in the box below.", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -154,60 +148,75 @@ public class LinkDeviceActivity extends AppCompatActivity {
     }
 
     private void anonAndRegister(String email, String name) {
-        fh.ensureSignedIn(ok -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (!ok) {
-                setLoading(false);
-                Toast.makeText(this, "Internet or Firebase Auth error. Check connection.", Toast.LENGTH_LONG).show();
-                return;
-            }
+        try {
+            fh.ensureSignedIn(ok -> {
+                if (isFinishing() || isDestroyed()) return;
+                // এমনকি Anonymous Auth বন্ধ থাকলেও সরাসরি Database-এ রেজিস্টার চেষ্টা করবে
+                registerDevice(email, name);
+            });
+        } catch (Throwable t) {
             registerDevice(email, name);
-        });
+        }
     }
 
     private void registerDevice(String email, String name) {
-        fh.linkWithGmailAccount(email, name, AppInfoHelper.getDeviceName(), new FirebaseHelper.LinkCallback() {
-            @Override
-            public void onSuccess(String devId) {
-                prefs.setDeviceId(devId);
-                prefs.setChildEmail(email);
-                prefs.setChildName(!TextUtils.isEmpty(name) ? name : email.split("@")[0]);
-                prefs.setOnboardingDone(true);
-                prefs.setSetupComplete(true);
-                prefs.setLastSyncTime(System.currentTimeMillis());
-
-                new Thread(() -> {
-                    try {
-                        fh.uploadInstalledApps(devId, AppInfoHelper.getInstalledApps(getApplicationContext()));
-                    } catch (Throwable ignored) {}
-                }).start();
-
-                sendBroadcast(new Intent(ACTION_DEVICE_LINKED).setPackage(getPackageName()));
-                FirebaseCommandService.startService(getApplicationContext());
-                HeartbeatReceiver.scheduleNext(getApplicationContext());
-                TimeLimitWorker.schedule(getApplicationContext());
-                ReportUploadWorker.schedule(getApplicationContext());
-
-                if (!isFinishing() && !isDestroyed()) {
-                    setLoading(false);
-                    openDash();
+        try {
+            fh.linkWithGmailAccount(email, name, AppInfoHelper.getDeviceName(), new FirebaseHelper.LinkCallback() {
+                @Override
+                public void onSuccess(String devId) {
+                    saveLocalAndProceed(devId, email, name);
                 }
-            }
 
-            @Override
-            public void onFailure(String err) {
-                if (!isFinishing() && !isDestroyed()) {
+                @Override
+                public void onFailure(String err) {
+                    if (isFinishing() || isDestroyed()) return;
                     setLoading(false);
-                    Toast.makeText(LinkDeviceActivity.this, err, Toast.LENGTH_LONG).show();
+                    Toast.makeText(LinkDeviceActivity.this, "Firebase Error: " + err, Toast.LENGTH_LONG).show();
                 }
-            }
-        });
+            });
+        } catch (Throwable t) {
+            setLoading(false);
+            Toast.makeText(this, "Link Crash: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void saveLocalAndProceed(String devId, String email, String name) {
+        prefs.setDeviceId(devId);
+        prefs.setChildEmail(email);
+        prefs.setChildName(!TextUtils.isEmpty(name) ? name : email.split("@")[0]);
+        prefs.setOnboardingDone(true);
+        prefs.setSetupComplete(true);
+        prefs.setLastSyncTime(System.currentTimeMillis());
+
+        new Thread(() -> {
+            try {
+                fh.uploadInstalledApps(devId, AppInfoHelper.getInstalledApps(getApplicationContext()));
+            } catch (Throwable ignored) {}
+        }).start();
+
+        try {
+            sendBroadcast(new Intent(ACTION_DEVICE_LINKED).setPackage(getPackageName()));
+            FirebaseCommandService.startService(getApplicationContext());
+            HeartbeatReceiver.scheduleNext(getApplicationContext());
+            TimeLimitWorker.schedule(getApplicationContext());
+            ReportUploadWorker.schedule(getApplicationContext());
+        } catch (Throwable ignored) {}
+
+        if (!isFinishing() && !isDestroyed()) {
+            setLoading(false);
+            openDash();
+        }
     }
 
     private void openDash() {
-        startActivity(new Intent(this, DashboardActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-        finish();
+        try {
+            Intent intent = new Intent(this, DashboardActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(intent);
+            finish();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Dashboard Open Error: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void setLoading(boolean l) {

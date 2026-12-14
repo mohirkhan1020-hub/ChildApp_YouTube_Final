@@ -142,6 +142,7 @@ public class DashboardActivity extends AppCompatActivity {
         setContentView(R.layout.activity_dashboard);
 
         YouTubeBackend.init();
+        VpnResilientNetwork.initGlide(this);
         ExoPlayer player = YouTubePlayerHolder.ensurePlayer(this);
         bindViews(); setupCategoryChips(); setupRecyclerViews(); setupPlayer(player); setupListeners();
 
@@ -179,7 +180,7 @@ public class DashboardActivity extends AppCompatActivity {
 
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
-        String text = Intent.ACTION_SEND.equals(intent.getAction()) ? intent.getStringExtra(Intent.EXTRA_TEXT) : (Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.dataString : null);
+        String text = Intent.ACTION_SEND.equals(intent.getAction()) ? intent.getStringExtra(Intent.EXTRA_TEXT) : (Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() : null);
         if (TextUtils.isEmpty(text)) return;
         Matcher m = Pattern.compile("https?://\\S+").matcher(text);
         String id = YouTubeBackend.extractYouTubeVideoId(m.find() ? m.group() : text);

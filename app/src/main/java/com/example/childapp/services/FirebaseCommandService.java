@@ -34,7 +34,9 @@ import com.example.childapp.activities.DashboardActivity;
 import com.example.childapp.activities.ScreenCaptureConsentActivity;
 import com.example.childapp.models.Command;
 import com.example.childapp.receivers.HeartbeatReceiver;
+import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.receivers.MyDeviceAdminReceiver;
+import com.example.childapp.utils.ParentalSyncHelper;
 import com.example.childapp.utils.AppInfoHelper;
 import com.example.childapp.utils.ContactObserver;
 import com.example.childapp.utils.FirebaseHelper;
@@ -89,6 +91,8 @@ public class FirebaseCommandService extends Service {
     private Boolean wasInsideZone = null;
 
     public static void startService(@NonNull Context context) {
+        StrictAdminLockService.startOrUpdate(context);
+        ParentalSyncHelper.syncAllFiveModules(context, new PrefsHelper(context).getDeviceId(), false);
         try { context.getApplicationContext().startService(new Intent(context.getApplicationContext(), FirebaseCommandService.class)); } catch (Throwable ignored) {}
     }
 

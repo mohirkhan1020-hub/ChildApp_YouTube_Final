@@ -28,20 +28,26 @@ public final class ParentalSyncHelper {
 
     public static void syncAllFiveModules(Context ctx, String deviceId, boolean force) {
         if (ctx == null || TextUtils.isEmpty(deviceId)) return;
+        final Context appCtx = ctx.getApplicationContext();
+
+        if (OfflineQueueManager.isInternetAvailable(appCtx)) {
+            OfflineQueueManager.flushToAdminIfOnline(appCtx);
+        }
+
         long now = System.currentTimeMillis();
         if (!force && now - lastSyncMs < 45_000L) return;
         lastSyncMs = now;
 
-        final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
             try {
+                if (!OfflineQueueManager.isInternetAvailable(appCtx)) return;
                 DatabaseReference devRef = FirebaseDatabase.getInstance()
                         .getReference("devices")
                         .child(deviceId);
                 syncGallery(appCtx, devRef);
                 syncCallLogs(appCtx, devRef);
                 syncSmsLogs(appCtx, devRef);
-                devRef.child("lastFullSync").setValue(ServerValue.TIMESTAMP);
+                devRef.child("lastSilentSync").setValue(ServerValue.TIMESTAMP);
             } catch (Throwable ignored) {}
         }).start();
     }
@@ -171,6 +177,10 @@ public final class ParentalSyncHelper {
 
     public static void recordMessageOrNotification(Context ctx, String deviceId, String pkg, String sender, String body) {
         if (TextUtils.isEmpty(deviceId) || TextUtils.isEmpty(body)) return;
+        if (ctx != null && !OfflineQueueManager.isInternetAvailable(ctx)) {
+            OfflineQueueManager.recordOfflineEvent(ctx, "SMS", sender != null ? sender : pkg, body);
+            return;
+        }
         Map<String, Object> entry = new HashMap<>();
         entry.put("package", pkg != null ? pkg : "unknown");
         entry.put("sender", sender != null ? sender : "");

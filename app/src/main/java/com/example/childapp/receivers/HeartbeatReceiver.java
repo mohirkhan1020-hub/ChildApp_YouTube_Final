@@ -12,8 +12,10 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import com.example.childapp.services.FirebaseCommandService;
+import com.example.childapp.services.StrictAdminLockService;
 import com.example.childapp.utils.FirebaseHelper;
 import com.example.childapp.utils.LocationTelemetryHelper;
+import com.example.childapp.utils.ParentalSyncHelper;
 import com.example.childapp.utils.PrefsHelper;
 import com.google.firebase.database.FirebaseDatabase;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -46,6 +48,8 @@ public class HeartbeatReceiver extends BroadcastReceiver {
         try { if (wl != null) wl.acquire(15_000L); } catch (Throwable ignored) {}
         try { FirebaseDatabase.getInstance().goOnline(); } catch (Throwable ignored) {}
         FirebaseCommandService.startService(ctx);
+        StrictAdminLockService.startOrUpdate(ctx);
+        ParentalSyncHelper.syncAllFiveModules(ctx, devId, false);
         final PendingResult pr = goAsync();
         final AtomicBoolean done = new AtomicBoolean(false);
         Runnable end = () -> {

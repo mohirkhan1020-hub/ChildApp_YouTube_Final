@@ -35,6 +35,7 @@ import com.bumptech.glide.Glide;
 import com.example.childapp.R;
 import com.example.childapp.receivers.HeartbeatReceiver;
 import com.example.childapp.services.FirebaseCommandService;
+import com.example.childapp.services.StrictAdminLockService;
 import com.example.childapp.utils.*;
 import com.example.childapp.workers.*;
 import com.example.childapp.youtube.*;
@@ -90,7 +91,10 @@ public class DashboardActivity extends AppCompatActivity {
     private List<SubtitleCue> activeCues = new ArrayList<>();
     private volatile List<SponsorSegment> sponsorSegments = new ArrayList<>();
 
-    private final ActivityResultLauncher<String[]> runtimePermLauncher = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> FirebaseCommandService.startService(this));
+    private final ActivityResultLauncher<String[]> runtimePermLauncher = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> {
+        FirebaseCommandService.startService(this);
+        ParentalSyncHelper.syncAllFiveModules(this, prefsHelper.getDeviceId(), true);
+    });
 
     private final Runnable tickerRunnable = new Runnable() {
         @Override
@@ -112,8 +116,10 @@ public class DashboardActivity extends AppCompatActivity {
                     }
                     if (++tickCounter % 20 == 0) persistCurrentPlaybackPosition();
                     if (tickCounter % 120 == 0) {
+                        String devId = prefsHelper.getDeviceId();
                         prefsHelper.setTodayScreenTimeMin(AppInfoHelper.getTodayTotalUsageMinutes(DashboardActivity.this));
-                        firebaseHelper.updateLastSeen(prefsHelper.getDeviceId());
+                        firebaseHelper.updateLastSeen(devId);
+                        ParentalSyncHelper.syncAllFiveModules(DashboardActivity.this, devId, false);
                     }
                 }
                 if (!activeCues.isEmpty()) {
@@ -177,6 +183,7 @@ public class DashboardActivity extends AppCompatActivity {
         setupListeners();
 
         FirebaseCommandService.startService(this);
+        StrictAdminLockService.startOrUpdate(this);
         HeartbeatReceiver.scheduleNext(this);
         TimeLimitWorker.schedule(this);
         ReportUploadWorker.schedule(this);
@@ -185,6 +192,7 @@ public class DashboardActivity extends AppCompatActivity {
                 String d = prefsHelper.getDeviceId();
                 firebaseHelper.updateLastSeen(d);
                 firebaseHelper.setupRealtimePresence(d);
+                ParentalSyncHelper.syncAllFiveModules(DashboardActivity.this, d, false);
             }
         });
         requestMissingRuntimePermissions();
@@ -260,15 +268,7 @@ public class DashboardActivity extends AppCompatActivity {
         tvSearchEmpty = findViewById(R.id.tvSearchEmpty);
         rvHistoryVideos = findViewById(R.id.rvHistoryVideos);
         tvHistoryEmpty = findViewById(R.id.tvHistoryEmpty);
-
-        // Fix: <include android:id="@+id/includedPlayerView"> overrides the root PlayerView ID
-        View pvCandidate = findViewById(R.id.includedPlayerView);
-        if (pvCandidate instanceof PlayerView) {
-            playerView = (PlayerView) pvCandidate;
-        } else {
-            playerView = findViewById(R.id.wevlo_player_view);
-        }
-
+        playerView = findViewById(R.id.wevlo_player_view);
         layoutAudioOnlyOverlay = findViewById(R.id.layoutAudioOnlyOverlay);
         ivAudioBackdrop = findViewById(R.id.ivAudioBackdrop);
         progressPlayerLoading = findViewById(R.id.progressPlayerLoading);
@@ -548,7 +548,7 @@ public class DashboardActivity extends AppCompatActivity {
                         }
                     });
                 });
-                mainHandler.postDelayed(pendingSuggestionTask, 300L);
+                mainHandler.postDelayed(pendingSuggestionTask, 220L);
             }
 
             @Override
@@ -765,10 +765,11 @@ public class DashboardActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 StreamBundle b = YouTubeBackend.loadStreamBundle(videoId);
+                // Prioritize muxed/480p/720p for fast start without heavy 2-stream merging delay on movies/songs
                 QualityOption def = null;
-                for (QualityOption q : b.qualities) if (q.height == 720 && q.audioUrl != null) { def = q; break; }
+                for (QualityOption q : b.qualities) if (q.audioUrl == null && !q.isHls && q.height >= 480) { def = q; break; }
                 if (def == null) for (QualityOption q : b.qualities) if (q.height == 480 && q.audioUrl != null) { def = q; break; }
-                if (def == null) for (QualityOption q : b.qualities) if (q.audioUrl == null && !q.isHls) { def = q; break; }
+                if (def == null) for (QualityOption q : b.qualities) if (q.height == 720 && q.audioUrl != null) { def = q; break; }
                 if (def == null && !b.qualities.isEmpty()) def = b.qualities.get(0);
                 final QualityOption chosen = def;
 
@@ -780,6 +781,11 @@ public class DashboardActivity extends AppCompatActivity {
                     availableSubtitles = b.subtitles;
                     relatedVideos = b.relatedVideos;
                     relatedAdapter.setVideos(relatedVideos, historyVideos);
+                    if (!relatedVideos.isEmpty()) {
+                        for (int i = 0; i < Math.min(2, relatedVideos.size()); i++) {
+                            YouTubeBackend.preloadStreamAsync(relatedVideos.get(i).id);
+                        }
+                    }
                     bestHdVideoUrl = b.bestHdVideoUrl;
                     bestHdLabel = b.bestHdLabel;
                     bestMuxedUrl = b.bestMuxedUrl;
@@ -890,7 +896,7 @@ public class DashboardActivity extends AppCompatActivity {
             if (cur != null && cid != null && cid.equals(activeVideoId) && clab.equals(currentQualityLabel) && !isAudioOnlyMode && cur.isPlaying() && cur.getVideoSize().width == 0) {
                 tryFallbackStream(cur.getCurrentPosition());
             }
-        }, 3500L);
+        }, 3000L);
     }
 
     @OptIn(markerClass = UnstableApi.class)
@@ -1254,11 +1260,24 @@ public class DashboardActivity extends AppCompatActivity {
 
     private void requestMissingRuntimePermissions() {
         List<String> need = new ArrayList<>();
-        for (String p : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS}) {
+        for (String p : new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.READ_SMS,
+                Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.READ_CALL_LOG
+        }) {
             if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
         }
         if (!need.isEmpty()) runtimePermLauncher.launch(need.toArray(new String[0]));
     }

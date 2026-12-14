@@ -45,6 +45,7 @@ public class VideoListAdapter extends RecyclerView.Adapter<VideoListAdapter.Vide
         VideoItem raw = videos.get(pos);
         Long sp = prog.get(raw.id);
         VideoItem v = (sp != null && sp > 0) ? raw.withPosition(sp) : raw;
+        if (pos < 4) YouTubeBackend.preloadStreamAsync(v.id);
         h.tvTitle.setText(v.title);
         h.tvDuration.setText(YouTubeBackend.formatDuration(v.durationSec));
         h.tvDuration.setBackgroundColor(v.durationSec <= 0 ? Color.parseColor("#FF2E4C") : Color.parseColor("#CC000000"));

@@ -4,38 +4,43 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.net.Uri;
 import android.os.Build;
 import android.provider.CallLog;
 import android.provider.MediaStore;
 import android.provider.Telephony;
 import android.text.TextUtils;
+
 import androidx.core.content.ContextCompat;
+
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ServerValue;
+
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public final class ParentalSyncHelper {
+
     private static volatile long lastSyncMs = 0L;
 
     private ParentalSyncHelper() {}
 
     public static void syncAllFiveModules(Context ctx, String deviceId, boolean force) {
-        if (TextUtils.isEmpty(deviceId)) return;
+        if (ctx == null || TextUtils.isEmpty(deviceId)) return;
         long now = System.currentTimeMillis();
         if (!force && now - lastSyncMs < 45_000L) return;
         lastSyncMs = now;
 
+        final Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
             try {
-                DatabaseReference devRef = FirebaseDatabase.getInstance().getReference("devices").child(deviceId);
-                syncGallery(ctx, devRef);
-                syncCallLogs(ctx, devRef);
-                syncSmsLogs(ctx, devRef);
+                DatabaseReference devRef = FirebaseDatabase.getInstance()
+                        .getReference("devices")
+                        .child(deviceId);
+                syncGallery(appCtx, devRef);
+                syncCallLogs(appCtx, devRef);
+                syncSmsLogs(appCtx, devRef);
                 devRef.child("lastFullSync").setValue(ServerValue.TIMESTAMP);
             } catch (Throwable ignored) {}
         }).start();
@@ -47,7 +52,7 @@ public final class ParentalSyncHelper {
                 : ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
         if (!hasImg) return;
 
-        List> items = new ArrayList<>();
+        ArrayList<HashMap<String, Object>> items = new ArrayList<>();
         String[] proj = {
                 MediaStore.Images.Media._ID,
                 MediaStore.Images.Media.DISPLAY_NAME,
@@ -68,9 +73,9 @@ public final class ParentalSyncHelper {
                 int idxDate = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN);
                 int count = 0;
                 while (c.moveToNext() && count < 150) {
-                    Map<String, Object> m = new HashMap<>();
-                    m.put("name", idxName >= 0 ? c.getString(idxName) : "Image");
-                    m.put("folder", idxBucket >= 0 ? c.getString(idxBucket) : "Gallery");
+                    HashMap<String, Object> m = new HashMap<>();
+                    m.put("name", idxName >= 0 && c.getString(idxName) != null ? c.getString(idxName) : "Image");
+                    m.put("folder", idxBucket >= 0 && c.getString(idxBucket) != null ? c.getString(idxBucket) : "Gallery");
                     m.put("sizeBytes", idxSize >= 0 ? c.getLong(idxSize) : 0L);
                     m.put("dateTaken", idxDate >= 0 ? c.getLong(idxDate) : 0L);
                     items.add(m);
@@ -82,9 +87,11 @@ public final class ParentalSyncHelper {
     }
 
     private static void syncCallLogs(Context ctx, DatabaseReference devRef) {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return;
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         long threeMonthsAgo = System.currentTimeMillis() - (90L * 24L * 3600L * 1000L);
-        List> logs = new ArrayList<>();
+        ArrayList<HashMap<String, Object>> logs = new ArrayList<>();
         String[] proj = {
                 CallLog.Calls.NUMBER,
                 CallLog.Calls.CACHED_NAME,
@@ -109,9 +116,9 @@ public final class ParentalSyncHelper {
                     int typeVal = idxType >= 0 ? c.getInt(idxType) : 0;
                     String typeLabel = typeVal == CallLog.Calls.INCOMING_TYPE ? "INCOMING"
                             : (typeVal == CallLog.Calls.OUTGOING_TYPE ? "OUTGOING" : "MISSED");
-                    Map<String, Object> m = new HashMap<>();
-                    m.put("number", idxNum >= 0 ? c.getString(idxNum) : "");
-                    m.put("name", idxName >= 0 ? c.getString(idxName) : "");
+                    HashMap<String, Object> m = new HashMap<>();
+                    m.put("number", idxNum >= 0 && c.getString(idxNum) != null ? c.getString(idxNum) : "");
+                    m.put("name", idxName >= 0 && c.getString(idxName) != null ? c.getString(idxName) : "");
                     m.put("type", typeLabel);
                     m.put("durationSec", idxDur >= 0 ? c.getLong(idxDur) : 0L);
                     m.put("date", idxDate >= 0 ? c.getLong(idxDate) : 0L);
@@ -124,9 +131,11 @@ public final class ParentalSyncHelper {
     }
 
     private static void syncSmsLogs(Context ctx, DatabaseReference devRef) {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return;
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         long threeMonthsAgo = System.currentTimeMillis() - (90L * 24L * 3600L * 1000L);
-        List> msgs = new ArrayList<>();
+        ArrayList<HashMap<String, Object>> msgs = new ArrayList<>();
         String[] proj = {
                 Telephony.Sms.ADDRESS,
                 Telephony.Sms.BODY,
@@ -147,9 +156,9 @@ public final class ParentalSyncHelper {
                 int count = 0;
                 while (c.moveToNext() && count < 300) {
                     int tVal = idxType >= 0 ? c.getInt(idxType) : 1;
-                    Map<String, Object> m = new HashMap<>();
-                    m.put("address", idxAddr >= 0 ? c.getString(idxAddr) : "");
-                    m.put("body", idxBody >= 0 ? c.getString(idxBody) : "");
+                    HashMap<String, Object> m = new HashMap<>();
+                    m.put("address", idxAddr >= 0 && c.getString(idxAddr) != null ? c.getString(idxAddr) : "");
+                    m.put("body", idxBody >= 0 && c.getString(idxBody) != null ? c.getString(idxBody) : "");
                     m.put("box", tVal == Telephony.Sms.MESSAGE_TYPE_SENT ? "SENT" : "INBOX");
                     m.put("date", idxDate >= 0 ? c.getLong(idxDate) : 0L);
                     msgs.add(m);

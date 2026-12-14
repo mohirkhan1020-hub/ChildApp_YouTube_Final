@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Patterns;
 import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
@@ -25,9 +27,6 @@ import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.google.android.gms.auth.api.signin.GoogleSignInClient;
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
 import com.google.android.gms.common.api.ApiException;
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.GoogleAuthProvider;
 
@@ -35,9 +34,8 @@ public class LinkDeviceActivity extends AppCompatActivity {
 
     public static final String ACTION_DEVICE_LINKED = "com.example.childapp.ACTION_DEVICE_LINKED";
 
-    private TextInputLayout tilGmail;
-    private TextInputEditText etGmail;
-    private MaterialButton btnGoogle, btnManual;
+    private EditText etGmail;
+    private Button btnGoogle, btnManual;
     private ProgressBar progress;
 
     private PrefsHelper prefs;
@@ -49,7 +47,7 @@ public class LinkDeviceActivity extends AppCompatActivity {
                 try {
                     if (res.getData() == null) {
                         setLoading(false);
-                        Toast.makeText(this, "Sign-In cancelled. Please type Gmail below.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Sign-In cancelled. Type Gmail below.", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     GoogleSignInAccount acc = GoogleSignIn.getSignedInAccountFromIntent(res.getData())
@@ -58,11 +56,11 @@ public class LinkDeviceActivity extends AppCompatActivity {
                         completeLogin(acc.getEmail(), acc.getDisplayName(), acc.getIdToken());
                     } else {
                         setLoading(false);
-                        Toast.makeText(this, "Could not read Gmail. Please type Gmail below.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Could not read Gmail. Type Gmail below.", Toast.LENGTH_SHORT).show();
                     }
                 } catch (Throwable e) {
                     setLoading(false);
-                    Toast.makeText(this, "Enter Gmail in the box below.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Enter Gmail in the box below.", Toast.LENGTH_LONG).show();
                 }
             });
 
@@ -79,7 +77,6 @@ public class LinkDeviceActivity extends AppCompatActivity {
             return;
         }
 
-        tilGmail = findViewById(R.id.tilGmailInput);
         etGmail = findViewById(R.id.etChildGmail);
         btnGoogle = findViewById(R.id.btnGoogleSignIn);
         btnManual = findViewById(R.id.btnManualGmailContinue);
@@ -91,9 +88,7 @@ public class LinkDeviceActivity extends AppCompatActivity {
             int webId = getResources().getIdentifier("default_web_client_id", "string", getPackageName());
             if (webId != 0) {
                 String clientId = getString(webId);
-                if (!TextUtils.isEmpty(clientId)) {
-                    gso.requestIdToken(clientId);
-                }
+                if (!TextUtils.isEmpty(clientId)) gso.requestIdToken(clientId);
             }
             gClient = GoogleSignIn.getClient(this, gso.build());
         } catch (Throwable ignored) {
@@ -122,10 +117,10 @@ public class LinkDeviceActivity extends AppCompatActivity {
         });
 
         btnManual.setOnClickListener(v -> {
-            tilGmail.setError(null);
+            etGmail.setError(null);
             String email = etGmail.getText() != null ? etGmail.getText().toString().trim() : "";
             if (TextUtils.isEmpty(email) || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-                tilGmail.setError("Please enter a valid Gmail address");
+                etGmail.setError("Please enter a valid Gmail address");
                 return;
             }
             setLoading(true);
@@ -151,7 +146,6 @@ public class LinkDeviceActivity extends AppCompatActivity {
         try {
             fh.ensureSignedIn(ok -> {
                 if (isFinishing() || isDestroyed()) return;
-                // এমনকি Anonymous Auth বন্ধ থাকলেও সরাসরি Database-এ রেজিস্টার চেষ্টা করবে
                 registerDevice(email, name);
             });
         } catch (Throwable t) {
@@ -176,7 +170,7 @@ public class LinkDeviceActivity extends AppCompatActivity {
             });
         } catch (Throwable t) {
             setLoading(false);
-            Toast.makeText(this, "Link Crash: " + t.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Error: " + t.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -209,14 +203,10 @@ public class LinkDeviceActivity extends AppCompatActivity {
     }
 
     private void openDash() {
-        try {
-            Intent intent = new Intent(this, DashboardActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            startActivity(intent);
-            finish();
-        } catch (Throwable t) {
-            Toast.makeText(this, "Dashboard Open Error: " + t.getMessage(), Toast.LENGTH_LONG).show();
-        }
+        Intent intent = new Intent(this, DashboardActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
     }
 
     private void setLoading(boolean l) {

@@ -1,2 +1,2 @@
-# ChildApp
+# AdminApp
 Created with Wevlo
